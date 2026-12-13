@@ -60,7 +60,7 @@ def _load(cfg, name):
         return {}
 
 
-def run_facts(cfg):
+def run_facts(cfg, agent=None):
     """What kind of run it was, with nothing about the person: no names, folders or numbers."""
     src = cfg.get("sources") or {}
     on = [k for k, v in src.items() if k not in ("extras", "copilot") and isinstance(v, dict) and v.get("enabled")]
@@ -72,8 +72,10 @@ def run_facts(cfg):
             via = str(e.get("via") or "manual").split(":")[0]
             extras.append(f"{e['name']} ({via}{', uncollectable' if e.get('uncollectable') else ''})")
     style = cfg.get("copy_style") or {}
+    agent = " ".join(str(agent or "").split())[:80] or "not given"
     return [
         f"- skill version: {_skill_version()}",
+        f"- agent: {agent}",
         f"- OS: {platform.system()} {platform.release()}; Python {platform.python_version()}",
         f"- sources: {', '.join(on) or 'none'}",
         f"- AI tool logs read: {', '.join(tools) or 'none'}",
@@ -126,12 +128,12 @@ def problems(cfg, text):
     return found
 
 
-def build_issue(cfg, notes):
+def build_issue(cfg, notes, agent=None):
     lines = notes.strip().splitlines()
     title = DEFAULT_TITLE
     if lines and lines[0].startswith("# "):
         title, lines = lines[0][2:].strip() or DEFAULT_TITLE, lines[1:]
-    body = "\n".join(lines).strip() + "\n\n### About the run\n\n" + "\n".join(run_facts(cfg)) + "\n"
+    body = "\n".join(lines).strip() + "\n\n### About the run\n\n" + "\n".join(run_facts(cfg, agent)) + "\n"
     return title, body
 
 
@@ -142,13 +144,13 @@ def new_issue_url(title, body):
     return f"https://github.com/{FEEDBACK_REPO}/issues/new?{q}"
 
 
-def run(cfg, notes_path, submit=False, allow_personal=False, link_only=False):
+def run(cfg, notes_path, submit=False, allow_personal=False, link_only=False, agent=None):
     """link_only: print the link for the user to file it themselves, even when gh is signed in."""
     with open(notes_path, encoding="utf-8-sig") as f:  # -sig: Windows editors add a byte-order mark
         notes = f.read()
     if not notes.strip():
         sys.exit(f"{notes_path} is empty: write the user's feedback there first.")
-    title, body = build_issue(cfg, notes)
+    title, body = build_issue(cfg, notes, agent)
     review = os.path.join(cfg["_workdir"], "review")
     os.makedirs(review, exist_ok=True)
     preview = os.path.join(review, "feedback.md")

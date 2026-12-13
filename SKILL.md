@@ -19,6 +19,12 @@ only the carousel export needs Playwright. On Windows, Python has no time zone d
 `python -c "import zoneinfo; zoneinfo.ZoneInfo('UTC')"`, and if that fails, ask the user before
 running `python -m pip install tzdata`. Without it the wrap falls back to the machine's local time.
 Commands below say `python3`; on Windows use `python` (there `python3` usually opens the Microsoft Store).
+They're written for a POSIX shell. In PowerShell or any shell where `$SKILL_DIR` and `$WORKDIR` aren't
+set, put the real absolute paths in their place, quoted.
+
+This skill works in any agent that runs skills: Claude Code, Codex, Cursor, GitHub Copilot and others.
+Where a step depends on a tool your agent may not have (a question dialog, MCP servers), it says what
+to do without one.
 
 **Privacy and network.** The wrap reads git history, AI tool logs (counts and timestamps only,
 never prompt or reply text) and whatever sources the user picks, and keeps everything in `WORKDIR`
@@ -63,18 +69,23 @@ Build every question below from that report, pre-selected, so the user confirms 
 Mention anything found that it can't read yet. Skip what the user's request already answers ("my wrap
 for 2026" settles the year).
 
-**How to ask.** Use your question tool where you have one, up to four questions a round:
+**How to ask.** Questions with set answers (a yes or no, a pick from a list) are asked as **set
+choices**: in your question tool if your agent has one (a dialog where the user clicks an option),
+within its limits (often four questions a round, four options each). Without one, ask them in chat
+as a short numbered list per question, each option on its own line, the default marked, so the user
+can reply with numbers ("1b, 2a"); keep a round to about four questions. Either way:
 - Options are concrete choices only. Never write an option such as "type it under Other": in a
   single-choice question, Other may not offer a text box, and the answer arrives empty.
 - Anything the user has to type (a label, an email, a URL) is a plain question in chat.
 - A question about something you show (the project table, the summary, the deck) comes after the
-  user has seen it: show it in chat first, in its own message, then ask. Questions with set answers
-  (a yes or no, a pick from a list) go in the question tool even then; put what each one is about in
-  the question itself, since the dialog can cover the text above it. Open-ended ones ("what would
-  you change?") go in chat.
-- More choices than fit (over four options, or over four questions in a round): split them across
-  questions, or list them in chat with numbers and ask which to keep. Never reduce a choice to a
-  mention in the question text, and never drop one silently.
+  user has seen it: show it in chat first, in its own message, then ask. Set-choice questions stay
+  set choices even then; put what each one is about in the question itself, since a dialog can cover
+  the text above it. Open-ended ones ("what would you change?") go in chat.
+- More choices than fit (over the tool's option or question limit): split them across questions, or
+  list them in chat with numbers and ask which to keep. Never reduce a choice to a mention in the
+  question text, and never drop one silently.
+- A partial reply to a numbered list: take the answers given, keep the defaults for the rest only
+  if you said you would, and otherwise ask again about just the missing ones.
 - A good split: round 1 is year and name, sources, emails, code folders; round 2 is the extra
   services (one or two questions), the share link and the working folder; round 3 is the copy
   (joke level, focus, persona). Returning users get last year's answers as one question first.
@@ -122,7 +133,8 @@ After the built-in questions, look for more data. Read `references/mcp-sources.m
 discovery steps, the checks for any server, the safety rules, and hints for some services.
 
 1. **Discover: probe, check, record.** You can't know every server's quirks, so find them out. Go
-   through your own attached MCP servers and group environments of one service
+   through your own attached MCP servers (if your agent has none, or no MCP support, say so in one
+   line and go on to "Anything else?") and group environments of one service
    (`supabase-development` / `-staging` / `-production`). Probe each likely one with one or two cheap
    read calls and fill in its source card: the account, what dated items it lists, how far back it
    reaches, whether it caps results, which tools are read-only. Then:
@@ -200,7 +212,7 @@ source and when it was last collected.
 ## 3. Project review, crunch and sanity-check
 
 The wrap is going on LinkedIn, so settle how every project shows before anything else. Do the work
-of guessing yourself, and ask with set choices in the question tool, never as one free-form reply to
+of guessing yourself, and ask with set choices (see "How to ask"), never as one free-form reply to
 a big table.
 
 ```bash
@@ -217,7 +229,7 @@ answer, with a best guess where a name looks like a repo, and names that look li
 spelled two ways.
 
 1. **Ask with set choices.** Read the table, work out your best guesses, then ask in rounds of up
-   to four questions in the question tool, in this order. Say in one line first what this step
+   to four set-choice questions, in this order. Say in one line first what this step
    settles ("A few quick questions on how your projects show on the slides"). Each question names
    the project or owner it's about, so it reads on its own.
    - **Links:** one question per name under "Needs an answer" that you have a guess for, from the
@@ -255,7 +267,7 @@ spelled two ways.
    - Rows with no remote (folders only agent sessions saw) default to the user's own. Practice and
      course folders are often "learning", not DIY.
 3. **Show the table for a final check.** Run `names` again and show the whole table in chat in its
-   own message, then ask in the question tool: "Is the project table right?" Options: "Yes, approve
+   own message, then ask as a set choice: "Is the project table right?" Options: "Yes, approve
    it", "I want changes". For changes, ask in chat what to change, per owner ("SomeOrg: one label,
    'Secret client app'") or per row ("hide 14", "rename 9 to X"), then show it again, until the user
    approves it.
@@ -267,7 +279,7 @@ python3 "$SKILL_DIR/scripts/wrapped.py" aggregate --dir "$WORKDIR"
 Read `data/wrapped.json` and show the user a short summary: commits (pushed vs never pushed), top
 repos, top languages, streak, peak hour, agent sessions and prompts, each extra source's headline
 number, persona. Then ask the questions `validate` held back, and whether anything looks wrong: set
-choices (count the spike or not, a coverage start) in the question tool, each naming what it's about,
+choices (count the spike or not, a coverage start) as set-choice questions, each naming what it's about,
 and "anything else look wrong?" in chat. Common fixes: a missing author email, a folder of vendored or cloned-only repos that should be
 in `hide_repos`, or the wrong timezone skewing the peak hour. A single huge commit (vendored code,
 a generated build, a code import) inflates line counts and the "biggest commit" slide. Commits that
@@ -288,7 +300,8 @@ Know the data's limits and be honest about them on the slides:
   org admin and `copilot.org` in the config; don't ask about it unless the user brings it up, and don't
   invent usage.
 - The `ai` block (skills written, MCP servers built, skills invoked, MCP servers used) counts every
-  skill in `~/.claude/skills` changed this year as written by the user, but some are copied in from
+  skill in Claude Code's `~/.claude/skills` changed this year as written by the user (other agents'
+  skills folders aren't read yet), but some are copied in from
   vendors. Show the user `ai.skill_names` and put any they didn't write in `ai.not_my_skills` in the
   config. Skill usage comes from Claude Code logs, so it has the same retention limit; MCP usage adds
   up Claude Code and Copilot Chat.
@@ -357,8 +370,10 @@ python3 "$SKILL_DIR/scripts/wrapped.py" export --dir "$WORKDIR"
 `export` renders the site first, so a separate `render` isn't needed.
 
 - `site/index.html` is a single self-contained page: tap or arrow keys to move through the slides.
-  Once the export check is clean, always open it in the user's browser (`open` on macOS, `start ""
-  "<path>"` on Windows, `xdg-open` on Linux), and give the path too. Open it once, after the last
+  Once the export check is clean, always open it in the user's browser (`open "<path>"` on macOS,
+  `xdg-open "<path>"` on Linux; on Windows `Start-Process "<path>"` in PowerShell or `start ""
+  "<path>"` in cmd), and give the path too. If your agent can't open programs, tell the user to open
+  the path. Open it once, after the last
   export, not on every round of fixes.
 - `carousel/NN-<id>.png` are 1080x1350 slides and `carousel/dev-wrapped-carousel.pdf` is ready to
   upload to LinkedIn as a document post, which shows as a swipeable carousel.
@@ -394,10 +409,12 @@ year. If they do:
 3. Preview it:
 
    ```bash
-   python3 "$SKILL_DIR/scripts/wrapped.py" feedback --dir "$WORKDIR" --file "$WORKDIR/review/feedback-notes.md"
+   python3 "$SKILL_DIR/scripts/wrapped.py" feedback --dir "$WORKDIR" --file "$WORKDIR/review/feedback-notes.md" --agent "<your agent and version>"
    ```
 
-   It adds facts about the run that don't identify the person (OS, skill version, which kinds of
+   Pass the agent you're running in as `--agent` ("Claude Code 2.3", "Codex CLI 0.98", "Cursor 2.4"),
+   with its version if you know it. It adds facts about the run that don't identify the person (the
+   agent, OS, skill version, which kinds of
    sources and services were used) and lists anything personal it finds. Light fixes to spelling and
    punctuation in the user's words are fine; don't change what they said. Fix those, then show the user the whole issue
    exactly as it will be filed, and ask whether to file it on the public

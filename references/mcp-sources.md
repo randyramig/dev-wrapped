@@ -62,8 +62,9 @@ Do this during the interview, after the built-in questions.
    | `read_tools` | The tools you'll use; every one read-only |
    | `notes` | Anything else that changes the numbers (needs an app ID, needs a fuller view) |
 
-5. **Report sign-ins in three groups** before offering anything: connected; needs sign-in (say how:
-   `/mcp` in Claude Code, or the claude.ai connector settings); signed in under an account name that
+5. **Report sign-ins in three groups** before offering anything: connected; needs sign-in (say how in
+   your own agent: `/mcp` or the claude.ai connector settings in Claude Code, `codex mcp` in Codex,
+   the MCP settings in Cursor or VS Code; if you don't know, say which server needs it); signed in under an account name that
    may not be the user's (show the name and ask whether it's theirs; don't recommend leaving it out).
 6. **Propose.** List every candidate with what it would add and what limits it has, from its card:
    "Railway: deploys and failed builds since May (up to 50 per service)". If your question tool caps

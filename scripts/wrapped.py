@@ -380,7 +380,7 @@ def cmd_feedback(args):
     if not args.file:
         sys.exit("feedback: pass --file <notes.md> with the user's feedback")
     feedback.run(load_config(args.dir), args.file, submit=args.submit, allow_personal=args.allow_personal,
-                 link_only=args.link)
+                 link_only=args.link, agent=args.agent)
 
 
 def cmd_all(args):
@@ -406,6 +406,7 @@ def main():
                     help="feedback --submit: print a link to file it yourself instead of filing through gh")
     ap.add_argument("--allow-personal", action="store_true",
                     help="feedback: file even though it names something from the wrap (the user put it there)")
+    ap.add_argument("--agent", help="feedback: the agent running the skill, e.g. 'Codex CLI 0.98'")
     ap.add_argument("--name", help="validate: source name to store it under (default: its 'source' field)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()

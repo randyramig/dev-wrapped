@@ -2,8 +2,9 @@
 
 Spotify Wrapped for your year in code, built from your real data.
 
-A Claude skill that interviews you about where your work lives, pulls the numbers, writes the jokes
-and hands you a swipeable slide site plus a LinkedIn-ready carousel.
+An agent skill that interviews you about where your work lives, pulls the numbers, writes the jokes
+and hands you a swipeable slide site plus a LinkedIn-ready carousel. It runs in any coding agent that
+supports skills (`SKILL.md`): Claude Code, Codex, Cursor, GitHub Copilot and others.
 
 <p>
   <img src="docs/sample-commits.png" width="260" alt="Sample slide: 544 commits this year">
@@ -27,7 +28,7 @@ Commits that show up in several places are merged by SHA, so nothing is counted 
 
 ## Bring any data source
 
-Your year isn't only in git. Claude looks through the MCP servers you already have connected, picks
+Your year isn't only in git. Your agent looks through the MCP servers you already have connected, picks
 out the ones with something to say about your year, and asks which ones to include:
 
 - **Toggl**: hours tracked, top projects, the timer you forgot to stop
@@ -37,7 +38,7 @@ out the ones with something to say about your year, and asks which ones to inclu
 - **Linear, Jira, Azure DevOps, Trello** over MCP, with no API token to create
 - **Sentry, Crashlytics**: crashes fixed
 
-No MCP for it? Claude can use a CLI you're already signed in to, an export file, or numbers you type
+No MCP for it? Your agent can use a CLI you're already signed in to, an export file, or numbers you type
 in ("gave 6 talks"). Jira, Linear and Azure DevOps also have API collectors as a fallback, if you'd
 rather create a token. Each source gets its own slides. It only ever calls read-only
 tools, and only counts and dates are kept.
@@ -61,44 +62,54 @@ or two for each extra source, and a dev personality card to finish. Slides witho
 - Optional, only for the PNG and PDF carousel (about 150 MB):
   `python -m pip install playwright==1.66.0 && python -m playwright install chromium`.
 
-Pick **one** of these. Using more than one can show the skill twice.
+Pick **one** of these. Installing more than one way, or into more than one folder, can show the skill
+twice: several agents read each other's skills folders.
 
-**1. Claude Code plugin** (updates when a new version is released)
+**1. `npx skills`** (any agent; needs Node.js). It knows where each agent looks for skills.
+
+```bash
+npx skills add randyramig/dev-wrapped -g
+```
+
+It asks which agents to install for. To skip the question, name them: `-a codex`, `-a cursor`,
+`-a github-copilot`, `-a claude-code` (repeat `-a` for more than one).
+
+**2. git clone** into your agent's personal skills folder. Cloning a release tag keeps updates
+deliberate.
+
+| Agent | Folder |
+|---|---|
+| Codex, Cursor, GitHub Copilot and other agents that read `~/.agents/skills` | `~/.agents/skills/dev-wrapped` |
+| Claude Code (Cursor and Copilot read this folder too) | `~/.claude/skills/dev-wrapped` |
+
+macOS and Linux (swap in the folder for your agent):
+
+```bash
+git clone --branch v0.1.0 https://github.com/randyramig/dev-wrapped ~/.agents/skills/dev-wrapped
+```
+
+Windows (PowerShell):
+
+```powershell
+git clone --branch v0.1.0 https://github.com/randyramig/dev-wrapped "$env:USERPROFILE\.agents\skills\dev-wrapped"
+```
+
+If Codex doesn't list the skill, clone it into `~/.codex/skills/dev-wrapped` instead. To update
+later: `git -C <folder> fetch --tags`, then check out the newer tag.
+
+**3. Claude Code plugin** (Claude Code only; updates when a new version is released)
 
 ```text
 /plugin marketplace add randyramig/dev-wrapped
 /plugin install dev-wrapped@dev-wrapped
 ```
 
-**2. `npx skills`** (Claude Code, Codex, Cursor, Copilot and other agents; needs Node.js)
+**Check it works.** Start a new session in your agent; if the skill doesn't show up, restart the
+agent (in Claude Code, `/reload-skills` also works). Then ask: *"Make my dev wrapped for 2026."* The
+skill should start by looking around your machine (`wrapped.py discover`) and asking about your
+sources.
 
-```bash
-npx skills add randyramig/dev-wrapped -g -a claude-code
-```
-
-Leave out `-a claude-code` to pick your agents from a list.
-
-**3. git clone** into Claude Code's personal skills folder. Cloning a release tag keeps updates deliberate.
-
-macOS and Linux:
-
-```bash
-git clone --branch v0.1.0 https://github.com/randyramig/dev-wrapped ~/.claude/skills/dev-wrapped
-```
-
-Windows (PowerShell):
-
-```powershell
-git clone --branch v0.1.0 https://github.com/randyramig/dev-wrapped "$env:USERPROFILE\.claude\skills\dev-wrapped"
-```
-
-To update later: `git -C ~/.claude/skills/dev-wrapped fetch --tags` and check out the newer tag.
-
-**Check it works.** Claude Code picks up new skills without a restart (if it doesn't, run
-`/reload-skills` or restart). Then ask: *"Make my dev wrapped for 2026."* The skill should start by
-looking around your machine (`wrapped.py discover`) and asking about your sources.
-
-## Run it without Claude
+## Run it without an agent
 
 The scripts are plain Python (3.9+, standard library only):
 
@@ -109,7 +120,7 @@ python3 scripts/wrapped.py all --dir ~/dev-wrapped/2026    # collect, aggregate,
 ```
 
 You get `~/dev-wrapped/2026/site/index.html` and `~/dev-wrapped/2026/carousel/` (PNGs plus a PDF for a LinkedIn
-document post). Without Claude you get the stock jokes; write your own in `~/dev-wrapped/2026/data/copy.json` (see
+document post). Without an agent you get the stock jokes; write your own in `~/dev-wrapped/2026/data/copy.json` (see
 `references/copywriting.md`).
 
 ## Privacy
@@ -139,8 +150,9 @@ Auth setup for each source is in [references/sources.md](references/sources.md).
 
 ## Good to know
 
-- Claude Code keeps session logs for 30 days by default. Set `"cleanupPeriodDays": 400` in
-  `~/.claude/settings.json` today and next year's wrap gets the whole year.
+- If you use Claude Code: it keeps session logs for 30 days by default. Set
+  `"cleanupPeriodDays": 400` in `~/.claude/settings.json` today and next year's wrap gets the whole
+  year.
 - Copilot has no usage API for individuals, so the wrap only shows what can be measured
   (coding-agent PRs and co-authored commits, or org metrics if you're an org admin).
 
