@@ -68,8 +68,10 @@ for 2026" settles the year).
   single-choice question, Other may not offer a text box, and the answer arrives empty.
 - Anything the user has to type (a label, an email, a URL) is a plain question in chat.
 - A question about something you show (the project table, the summary, the deck) comes after the
-  user has seen it. A question tool's dialog can cover the text above it, so show the table or
-  deck in chat and ask about it in chat, or put what it asks about in the question itself.
+  user has seen it: show it in chat first, in its own message, then ask. Questions with set answers
+  (a yes or no, a pick from a list) go in the question tool even then; put what each one is about in
+  the question itself, since the dialog can cover the text above it. Open-ended ones ("what would
+  you change?") go in chat.
 - More choices than fit (over four options, or over four questions in a round): split them across
   questions, or list them in chat with numbers and ask which to keep. Never reduce a choice to a
   mention in the question text, and never drop one silently.
@@ -94,7 +96,6 @@ Cover:
      owner is someone else's project, such as a cloned SDK (`flutter`). Each picked folder goes in
      `local_git.roots`.
    - GitHub: if `discover` shows `gh` signed in, nothing to ask beyond a GitHub Enterprise URL if any.
-   - Copilot on GitHub.com: an org name only if they're an org admin (see `references/sources.md`).
 5. **Share link** for the last slide (their GitHub profile or where they'll host the site).
 6. **Working folder.** Pre-select `discover`'s `suggested_dir`: `~/dev-wrapped/<year>`, or the next
    free `<year>-N` when another run is using it.
@@ -191,7 +192,7 @@ python3 "$SKILL_DIR/scripts/wrapped.py" validate --dir "$WORKDIR" --file <draft.
 
 If it refuses, fix what it lists and rerun. If it lists questions (a timer over 8 hours, one day far
 above the rest, coverage starting long before the first item), ask the user and change the draft if
-needed before writing the copy. Each question names a key: add it to `confirmed` in the source's card
+needed before writing the copy. Each question names a key: add it to `confirmed` on the source's entry in `sources.extras`
 so the question isn't asked again on the next run. Then add what you learned
 about the service (a cap, a history limit) to its card in the config. `wrapped.py sources` shows every
 source and when it was last collected.
@@ -199,7 +200,8 @@ source and when it was last collected.
 ## 3. Project review, crunch and sanity-check
 
 The wrap is going on LinkedIn, so settle how every project shows before anything else. Do the work
-of guessing yourself and ask once, rather than handing the user a big table and a list of questions.
+of guessing yourself, and ask with set choices in the question tool, never as one free-form reply to
+a big table.
 
 ```bash
 python3 "$SKILL_DIR/scripts/wrapped.py" names --dir "$WORKDIR"
@@ -214,22 +216,31 @@ listed under the table, still numbered. Below that come the rules in force and t
 answer, with a best guess where a name looks like a repo, and names that look like one project
 spelled two ways.
 
-1. **Propose, in one short message.** Read the table and write your best guess for everything that
-   needs settling, as a numbered list in chat:
-   - **Links:** each name under "Needs an answer", with the table's best guess or your own from the
-     facts (a tracker and a repo busy in the same months, a name that matches a repo's or owner's).
-     "MOBILE (Jira) is part of SomeOrg/mobile-app?" Give one guess per name, or say you have none.
-   - **Visibility per owner:** what the owner rule does now (`show` for the user's own account and
-     all-public owners, `secret` otherwise), and any change you'd suggest. Suggest only the safe option
-     for a private repo.
-   - **Rows to hide:** suggest hiding only rows the facts point at, such as AI-session-only folders
-     from other owners.
-   - **Kinds:** list the owner groups (and a group for rows with no remote) and ask what each is to the
-     user: day job, client, DIY or hacking, open source, learning, or their own word. Kinds are the
-     one thing you never guess: a name doesn't tell you whether an owner is an employer or a hobby.
+1. **Ask with set choices.** Read the table, work out your best guesses, then ask in rounds of up
+   to four questions in the question tool, in this order. Say in one line first what this step
+   settles ("A few quick questions on how your projects show on the slides"). Each question names
+   the project or owner it's about, so it reads on its own.
+   - **Links:** one question per name under "Needs an answer" that you have a guess for, from the
+     table's best guess or the facts (a tracker and a repo busy in the same months, a name that
+     matches a repo's or owner's): "Is MOBILE (Jira) part of SomeOrg/mobile-app?" Options: "Yes,
+     same project", "No, keep it separate". Names that look like one project spelled two ways get the
+     same question. A name with no guess: list it in chat after the rounds and ask which project it
+     is, or whether it can show under its own name.
+   - **Visibility, one question per owner:** "How should SomeOrg's projects show?" Options: "By name",
+     "As secret projects (Secret project #1...)", "Under one label", "Hide them". Mark the current
+     rule (`show` for the user's own account and all-public owners, `secret` otherwise) as the default.
+     If they pick a label, ask for its text in chat. For an owner with private repos, put the safe
+     option first.
+   - **Rows to hide:** one multi-select question listing the rows the facts point at (AI-session-only
+     folders from other owners, someone else's cloned repo), all pre-selected: "Hide these from the
+     wrap?"
+   - **Kinds, one question per owner group** (and one for the rows with no remote): "What is SomeOrg
+     to you?" Options: "Day job", "Client", "DIY or hacking", "Learning". After the round, ask in chat
+     whether any group needs its own word instead (volunteer, open source, a course name). Kinds are
+     the one thing you never guess: a name doesn't tell you whether an owner is an employer or a hobby.
 
-   End with one question: "Reply 'yes' to take all of these, or give the numbers to change, and the
-   kinds." Never link a name or show a secret one until the user says yes.
+   Never link a name or show a secret one until the user has picked it. When the user changes
+   something in a later answer, the later answer wins.
 2. **Record the answers** in `privacy.owners` (`"show"`, `"secret"`, `"hide"`, or a label),
    `privacy.aliases` (`{"ZapApp": "SomeOrg/SomeRepo"}`; to tie a name to an owner rather than a repo,
    alias it to the owner's name, as `{"MOBILE": "SomeOrg"}`), per repo `hide_repos`,
@@ -243,9 +254,11 @@ spelled two ways.
      project called "SomeOrg"). It follows that owner's rule and kind.
    - Rows with no remote (folders only agent sessions saw) default to the user's own. Practice and
      course folders are often "learning", not DIY.
-3. **Show the table for a final check.** Run `names` again and show the whole table in chat, then ask
-   whether it's right. Take changes per owner ("SomeOrg: one label, 'Secret client app'") or per row
-   ("hide 14", "rename 9 to X"), and repeat until the user approves it.
+3. **Show the table for a final check.** Run `names` again and show the whole table in chat in its
+   own message, then ask in the question tool: "Is the project table right?" Options: "Yes, approve
+   it", "I want changes". For changes, ask in chat what to change, per owner ("SomeOrg: one label,
+   'Secret client app'") or per row ("hide 14", "rename 9 to X"), then show it again, until the user
+   approves it.
 
 ```bash
 python3 "$SKILL_DIR/scripts/wrapped.py" aggregate --dir "$WORKDIR"
@@ -253,8 +266,9 @@ python3 "$SKILL_DIR/scripts/wrapped.py" aggregate --dir "$WORKDIR"
 
 Read `data/wrapped.json` and show the user a short summary: commits (pushed vs never pushed), top
 repos, top languages, streak, peak hour, agent sessions and prompts, each extra source's headline
-number, persona. Ask whether anything looks
-wrong. Common fixes: a missing author email, a folder of vendored or cloned-only repos that should be
+number, persona. Then ask the questions `validate` held back, and whether anything looks wrong: set
+choices (count the spike or not, a coverage start) in the question tool, each naming what it's about,
+and "anything else look wrong?" in chat. Common fixes: a missing author email, a folder of vendored or cloned-only repos that should be
 in `hide_repos`, or the wrong timezone skewing the peak hour. A single huge commit (vendored code,
 a generated build, a code import) inflates line counts and the "biggest commit" slide. Commits that
 delete nothing and touch `import_min_files` (300) or more files are treated as imports automatically:
@@ -270,7 +284,9 @@ Know the data's limits and be honest about them on the slides:
   first date per tool, so say "since" per tool in the copy when they differ.
 - Copilot Chat's prompt tokens include the whole context of every request, so they dwarf Claude Code's.
   Compare tools by prompts and sessions; don't present one tool's tokens as bigger usage.
-- Copilot on GitHub.com only has real numbers for org admins, plus Copilot coding-agent PRs. Don't invent usage.
+- Copilot on GitHub.com: the GitHub source counts Copilot coding-agent PRs. Org-wide usage numbers need an
+  org admin and `copilot.org` in the config; don't ask about it unless the user brings it up, and don't
+  invent usage.
 - The `ai` block (skills written, MCP servers built, skills invoked, MCP servers used) counts every
   skill in `~/.claude/skills` changed this year as written by the user, but some are copied in from
   vendors. Show the user `ai.skill_names` and put any they didn't write in `ai.not_my_skills` in the

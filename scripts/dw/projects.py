@@ -294,7 +294,7 @@ def report(cfg, src):
                          + (f" Best guess: `{guess[1:] if guess.startswith(OWNER_PREFIX) else guess}`"
                             f" (alias it only once the user says yes)." if guess else ""))
         if canon in session_only:
-            side.append(f"- {i} `{canon}`: shown as {shown}")
+            side.append(f"- {i} `{canon}`: shown as {shown}, kind {namer.kind(canon) or '-'}")
             continue
         where = ", ".join(f"{s}" + (f" ({', '.join(sorted(r))})" if r != {canon} else "")
                           for s, r in sorted(mentions[canon].items()))
@@ -309,7 +309,6 @@ def report(cfg, src):
         if not namer.hidden(canon):
             groups[_squash(_short(canon))].append(canon)
     for same in groups.values():
-        same = [c for c in same if c not in session_only] or same
         if len(same) > 1:
             same.sort(key=lambda c: (-per_project[c], "/" not in c))
             keep, rest = same[0], same[1:]

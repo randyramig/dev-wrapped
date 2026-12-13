@@ -54,7 +54,7 @@ because `data/` is git-ignored and the aggregator only reads `data/*.json` at th
 | `highlights` | no | Headline numbers. Leave out counts `aggregate` works out from `events` in the user's timezone (active days, events per weekday); a day count you work out yourself may be in UTC and disagree. The `hero` one (or the first) gets its own big-number slide (`x-<name>`). When there are more than two others, up to four of them go on a grid slide (`x-<name>-stats`). `"at_least": true` on a count the cap cut short shows it as "65+" (also on ranking items) |
 | `rankings` | no | Top-N lists, up to 10 items. The first one with two or more items gets a list slide (`x-<name>-<id>`). Set `"kind": "projects"` when the names are projects or repos, so the privacy rules apply to them. A project name that matches no repo or owner is shown as secret until the user ties it to one in `privacy.aliases` or says it can show |
 | `fun_facts` | no | Short true sentences, up to 160 characters, with exact numbers and dates ("30 issues closed on October 7", not "in one sitting"). They become the default joke line and are raw material for the copy step. They skip the project naming rules, so no identifiers: no migration, table, function or repo names. `validate` warns about anything that looks like one |
-| `confirmed` | no | Keys of `validate` questions the user already answered (`["long", "spike:2026-09-20"]`). The same list in the source's card in the config works too, and lasts across runs |
+| `confirmed` | no | Keys of `validate` questions the user already answered (`["long", "spike:2026-09-20"]`). The same list on the source's entry in `sources.extras` (beside `card`, or inside it) works too, and lasts across runs |
 | `issues`, `prs`, `commits` | no | The same shapes the built-in collectors write. They merge into the shared tickets, PRs and commits stats |
 
 You need at least one of `highlights`, `rankings`, `events`, `issues`, `prs` or `commits`.
@@ -63,7 +63,7 @@ You need at least one of `highlights`, `rankings`, `events`, `issues`, `prs` or 
 left running?), one day far above the rest in events or closed issues (a bulk close or an import?),
 and coverage that starts long before the first item (does the service really reach back that far?).
 Settle them with the user, change the draft if needed, and record the answer: each question names its
-key, which goes in `confirmed` in the source's card in the config, so it isn't asked again. It refuses
+key, which goes in `confirmed` on the source's entry in `sources.extras`, so it isn't asked again. It refuses
 coverage that doesn't include the data's own dates.
 
 ### Shared shapes

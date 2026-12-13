@@ -67,12 +67,14 @@ COVERAGE_SLACK_DAYS = 45
 
 
 def _confirmed(payload, name, cfg):
-    """Answers the user already gave to validate's questions, from the draft or the source's card in
-    the config: ["long", "spike:2026-09-20", "coverage"]. Answered questions aren't asked again."""
+    """Answers the user already gave to validate's questions, from the draft or the source's entry in
+    the config: ["long", "spike:2026-09-20", "coverage"]. Answered questions aren't asked again.
+    `confirmed` may sit on the entry itself or inside its `card`; both count."""
     keys = set(payload.get("confirmed") or [])
     for e in (cfg.get("sources", {}).get("extras") or []):
         if isinstance(e, dict) and e.get("name") == name:
-            keys |= set(e.get("confirmed") or [])
+            card = e.get("card") if isinstance(e.get("card"), dict) else {}
+            keys |= set(e.get("confirmed") or []) | set(card.get("confirmed") or [])
     return {str(k).lower() for k in keys}
 
 
@@ -115,8 +117,8 @@ def validate(payload, name, cfg):
 
     def ask(key, text):
         if key.lower() not in done:
-            questions.append(f"{text} Once settled, add \"{key}\" to `confirmed` in this source's card "
-                             f"in the config, so it isn't asked again.")
+            questions.append(f"{text} Once settled, add \"{key}\" to `confirmed` on this source's entry "
+                             f"in sources.extras in the config, so it isn't asked again.")
     if not isinstance(payload, dict):
         raise Invalid("top level must be a JSON object")
     if not NAME_RE.match(name):

@@ -24,13 +24,32 @@ EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def _skill_version():
+def _git(*args):
     try:
-        r = subprocess.run(["git", "-C", SKILL_ROOT, "rev-parse", "--short", "HEAD"],
-                           capture_output=True, text=True, timeout=10)
-        return r.stdout.strip() or "unknown"
+        r = subprocess.run(["git", "-C", SKILL_ROOT, *args], capture_output=True, text=True, timeout=10)
+        return r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
-        return "unknown"
+        return ""
+
+
+def _skill_version():
+    """The release from plugin.json, plus the commit when the skill folder is its own git clone.
+    Plugin and `npx skills` installs have no .git; and a folder inside some other repo (a dotfiles
+    repo holding ~/.claude, say) must not report that repo's commit."""
+    try:
+        with open(os.path.join(SKILL_ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+            release = str(json.load(f).get("version") or "")
+    except (OSError, ValueError, AttributeError):
+        release = ""
+    top = _git("rev-parse", "--show-toplevel")
+    sha = ""
+    if top and os.path.normcase(os.path.realpath(top)) == os.path.normcase(os.path.realpath(SKILL_ROOT)):
+        sha = _git("rev-parse", "--short", "HEAD")
+        if sha and _git("status", "--porcelain", "--untracked-files=no"):
+            sha += ", modified"
+    if release and sha:
+        return f"{release} ({sha})"
+    return release or sha or "unknown"
 
 
 def _load(cfg, name):
