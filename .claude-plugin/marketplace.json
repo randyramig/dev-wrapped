@@ -1,0 +1,12 @@
+{
+  "name": "dev-wrapped",
+  "owner": { "name": "Randy Ramig", "url": "https://github.com/randyramig" },
+  "description": "Spotify Wrapped for your year in code.",
+  "plugins": [
+    {
+      "name": "dev-wrapped",
+      "source": "./",
+      "description": "Spotify Wrapped for your year in code: a slide site and LinkedIn carousel from your git history, AI coding sessions and connected tools."
+    }
+  ]
+}

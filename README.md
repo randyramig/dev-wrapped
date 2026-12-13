@@ -1,0 +1,149 @@
+# dev-wrapped
+
+Spotify Wrapped for your year in code, built from your real data.
+
+A Claude skill that interviews you about where your work lives, pulls the numbers, writes the jokes
+and hands you a swipeable slide site plus a LinkedIn-ready carousel.
+
+<p>
+  <img src="docs/sample-commits.png" width="260" alt="Sample slide: 544 commits this year">
+  <img src="docs/sample-hours.png" width="260" alt="Sample slide: 11 PM is when you ship most">
+  <img src="docs/sample-persona.png" width="260" alt="Sample slide: The Midnight Shipper persona card">
+</p>
+
+<sub>Slides from sample data.</sub>
+
+## What it counts
+
+| Source | What you get |
+|---|---|
+| Local git repos | Every commit on every branch, including the ones that never got pushed. Lines changed, languages, abandoned branches, stashes, and how many commits say "wip" |
+| GitHub | Commits, contribution calendar, PRs, reviews, issues, Copilot coding-agent PRs |
+| Claude Code | Sessions, prompts, tokens, hours, favourite projects and tools |
+| Codex CLI | Sessions, prompts, tokens, projects |
+| Copilot Chat (VS Code) | Sessions, prompts, models, MCP tools used |
+
+Commits that show up in several places are merged by SHA, so nothing is counted twice.
+
+## Bring any data source
+
+Your year isn't only in git. Claude looks through the MCP servers you already have connected, picks
+out the ones with something to say about your year, and asks which ones to include:
+
+- **Toggl**: hours tracked, top projects, the timer you forgot to stop
+- **Expo / EAS**: builds, failed builds, store releases, app ratings
+- **Supabase**: migrations shipped, edge functions
+- **Railway, Vercel, Netlify**: deploys (and how many went out on a Friday)
+- **Linear, Jira, Azure DevOps, Trello** over MCP, with no API token to create
+- **Sentry, Crashlytics**: crashes fixed
+
+No MCP for it? Claude can use a CLI you're already signed in to, an export file, or numbers you type
+in ("gave 6 talks"). Jira, Linear and Azure DevOps also have API collectors as a fallback, if you'd
+rather create a token. Each source gets its own slides. It only ever calls read-only
+tools, and only counts and dates are kept.
+
+Sources you want collected the same way every year can be drop-in Python collectors. See
+[references/source-format.md](references/source-format.md), and
+[scripts/dw/contrib/wakatime.py](scripts/dw/contrib/wakatime.py) for an example. PRs with new ones
+are welcome.
+
+## Slides
+
+Intro, total commits, the never-pushed "director's cut", top projects, top languages, longest streak
+on a heatmap of your year, peak shipping hour, biggest commit, PRs and tickets, coding agents, a slide
+or two for each extra source, and a dev personality card to finish. Slides without data are left out.
+
+## Install
+
+**Prerequisites**
+- Python 3.9 or newer (`python3 --version`; on Windows, `python --version`).
+- Windows only: Python has no time zone database, so run `python -m pip install tzdata`.
+- Optional, only for the PNG and PDF carousel (about 150 MB):
+  `python -m pip install playwright==1.66.0 && python -m playwright install chromium`.
+
+Pick **one** of these. Using more than one can show the skill twice.
+
+**1. Claude Code plugin** (updates when a new version is released)
+
+```text
+/plugin marketplace add randyramig/dev-wrapped
+/plugin install dev-wrapped@dev-wrapped
+```
+
+**2. `npx skills`** (Claude Code, Codex, Cursor, Copilot and other agents; needs Node.js)
+
+```bash
+npx skills add randyramig/dev-wrapped -g -a claude-code
+```
+
+Leave out `-a claude-code` to pick your agents from a list.
+
+**3. git clone** into Claude Code's personal skills folder. Cloning a release tag keeps updates deliberate.
+
+macOS and Linux:
+
+```bash
+git clone --branch v0.1.0 https://github.com/randyramig/dev-wrapped ~/.claude/skills/dev-wrapped
+```
+
+Windows (PowerShell):
+
+```powershell
+git clone --branch v0.1.0 https://github.com/randyramig/dev-wrapped "$env:USERPROFILE\.claude\skills\dev-wrapped"
+```
+
+To update later: `git -C ~/.claude/skills/dev-wrapped fetch --tags` and check out the newer tag.
+
+**Check it works.** Claude Code picks up new skills without a restart (if it doesn't, run
+`/reload-skills` or restart). Then ask: *"Make my dev wrapped for 2026."* The skill should start by
+looking around your machine (`wrapped.py discover`) and asking about your sources.
+
+## Run it without Claude
+
+The scripts are plain Python (3.9+, standard library only):
+
+```bash
+python3 scripts/wrapped.py init --dir ~/dev-wrapped/2026   # writes ~/dev-wrapped/2026/dev-wrapped.config.json
+# edit the config: enable sources, add your emails and code folders
+python3 scripts/wrapped.py all --dir ~/dev-wrapped/2026    # collect, aggregate, render, export
+```
+
+You get `~/dev-wrapped/2026/site/index.html` and `~/dev-wrapped/2026/carousel/` (PNGs plus a PDF for a LinkedIn
+document post). Without Claude you get the stock jokes; write your own in `~/dev-wrapped/2026/data/copy.json` (see
+`references/copywriting.md`).
+
+## Privacy
+
+- Everything runs on your machine. Nothing is uploaded anywhere, except feedback you choose to send:
+  at the end the skill offers to file it as an issue on this repo, shows you the full text first, and
+  sends it only after you say yes.
+- Network: the scripts only call the APIs of sources you enable (GitHub, Azure DevOps, your Jira site,
+  Linear, and bundled collectors such as WakaTime), over https, and refuse any other host. MCP
+  servers are called by your agent, with your agent's own permissions, read-only.
+- Tokens come from your existing CLI logins or a local `.env`, never the config file. Sign-in
+  commands run directly, never through a shell.
+- Your own collectors in `<workdir>/collectors/` only run if you list them by name in
+  `custom_collectors` in the config.
+- From Claude Code, Codex and Copilot Chat logs, only counts, timestamps and token usage are kept, never prompts or replies.
+- Commit messages aren't stored unless you turn that on; only flags like "this one says wip" are kept.
+- Privacy is set per owner: show an org's repos by name, as "Secret project #n", under one label such
+  as "Secret client app", or hide them. Private repos of other owners stay secret unless you say
+  otherwise, and a project keeps one name and one number on every slide, whichever source it came from.
+- Extra sources go through a validator that refuses emails, tokens and raw text, so only counts,
+  dates and names you approve make it onto a slide.
+- Each wrap lives in its own folder in your home, `~/dev-wrapped/<year>`, outside any repo, with a
+  `.gitignore` that keeps raw data out if you ever put it in one. Next year's wrap starts from this
+  year's answers.
+
+Auth setup for each source is in [references/sources.md](references/sources.md).
+
+## Good to know
+
+- Claude Code keeps session logs for 30 days by default. Set `"cleanupPeriodDays": 400` in
+  `~/.claude/settings.json` today and next year's wrap gets the whole year.
+- Copilot has no usage API for individuals, so the wrap only shows what can be measured
+  (coding-agent PRs and co-authored commits, or org metrics if you're an org admin).
+
+## License
+
+MIT

@@ -1,0 +1,11 @@
+{
+  "name": "dev-wrapped",
+  "version": "0.1.0",
+  "description": "Spotify Wrapped for your year in code: a slide site and LinkedIn carousel from your git history, AI coding sessions and connected tools.",
+  "author": { "name": "Randy Ramig", "url": "https://github.com/randyramig" },
+  "homepage": "https://github.com/randyramig/dev-wrapped",
+  "repository": "https://github.com/randyramig/dev-wrapped",
+  "license": "MIT",
+  "keywords": ["wrapped", "year-in-review", "git", "ai-agents", "linkedin"],
+  "skills": "./"
+}

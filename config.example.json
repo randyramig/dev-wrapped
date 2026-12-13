@@ -1,0 +1,68 @@
+{
+  "year": 2026,
+  "display_name": "Your Name",
+  "timezone": "America/Los_Angeles",
+  "author_emails": ["you@example.com"],
+  "author_names": ["Your Name"],
+  "share_url": "github.com/your-handle/dev-wrapped",
+  "exclude_commits": [],
+  "import_min_files": 300,
+  "ai": {"not_my_skills": []},
+  "project_kinds": {},
+  "copy_style": {"jokes": "medium", "focus": [], "persona": "pick"},
+  "custom_collectors": [],
+
+  "sources": {
+    "local_git": {
+      "enabled": true,
+      "roots": [],
+      "max_depth": 4
+    },
+    "github": {
+      "enabled": false,
+      "token_env": "GITHUB_TOKEN"
+    },
+    "azure_devops": {
+      "enabled": false,
+      "organization": "your-org",
+      "projects": [],
+      "token_env": "AZURE_DEVOPS_PAT"
+    },
+    "jira": {
+      "enabled": false,
+      "base_url": "https://your-site.atlassian.net",
+      "email": "you@example.com",
+      "token_env": "JIRA_API_TOKEN"
+    },
+    "linear": {
+      "enabled": false,
+      "token_env": "LINEAR_API_KEY"
+    },
+    "agents": {
+      "enabled": true,
+      "claude_code": true,
+      "codex": true,
+      "copilot_chat": true
+    },
+    "copilot": {
+      "org": null
+    },
+    "extras": [
+      {"name": "toggl", "via": "mcp", "server": "mcpToggl", "enabled": false,
+       "card": {"account": "", "lists": "time entries (toggl_get_time_entries)", "reaches_back": "", "cap": null},
+       "confirmed": []},
+      {"name": "wakatime", "via": "contrib", "enabled": false}
+    ]
+  },
+
+  "privacy": {
+    "owners": {},
+    "aliases": {},
+    "hide_repos": [],
+    "anonymize_repos": [],
+    "anonymize_private_repos": false,
+    "rename_repos": {},
+    "show_repo_owner": false,
+    "store_commit_subjects": false
+  }
+}

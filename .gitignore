@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.DS_Store
+dev-wrapped-*/
+data/
+.env
+# Wraps (config, raw data, site, carousel) are personal: keep the folder, ignore what's in it
+output/*
+!output/.gitkeep
+
+# Maintainer notes, kept local
+BACKLOG.md
+PUBLISH-PREP.md
+TODO NOTES.md
