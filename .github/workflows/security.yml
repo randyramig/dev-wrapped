@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install bandit==1.8.6
-      # medium and high severity fail the build; reviewed exceptions carry an inline "# nosec <id>: reason"
+      # medium and high severity fail the build; reviewed exceptions carry "# nosec <id>", with the reason on the line above
       - run: bandit -r scripts -ll
 
   gitleaks:
@@ -43,13 +43,22 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # the action's default (8.24) mistakes MCP tool names in the docs for Atlassian tokens
+          GITLEAKS_VERSION: 8.30.1
 
   smoke:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false  # one failing OS shouldn't hide the others
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ["3.9", "3.12"]
+        python: ["3.12"]
+        include:
+          # the oldest supported Python; ubuntu-latest (26.04) has no 3.9 build, 24.04 does
+          - os: ubuntu-24.04
+            python: "3.9"
+          - os: windows-latest
+            python: "3.9"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
