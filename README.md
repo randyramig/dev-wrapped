@@ -104,8 +104,9 @@ later: `git -C <folder> fetch --tags`, then check out the newer tag.
 /plugin install dev-wrapped@dev-wrapped
 ```
 
-**Check it works.** Start a new session in your agent; if the skill doesn't show up, restart the
-agent (in Claude Code, `/reload-skills` also works). Then ask: *"Make my dev wrapped for 2026."* The
+**Check it works.** Start a new chat after installing: many agents only load skills when a chat or
+session starts, so the one you installed from may not see it. If the new chat doesn't either,
+restart the agent (in Claude Code, `/reload-skills` also works). Then ask: *"Make my dev wrapped for 2026."* The
 skill should start by looking around your machine (`wrapped.py discover`) and asking about your
 sources.
 
