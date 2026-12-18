@@ -2,8 +2,8 @@
 
 Spotify Wrapped for your year in code, built from your real data.
 
-An agent skill that interviews you about where your work lives, pulls the numbers, writes the jokes
-and hands you a swipeable slide site plus a LinkedIn-ready carousel. It runs in any coding agent that
+An agent skill that finds where your work lives, pulls the numbers, writes the jokes and hands you a
+swipeable slide site plus a LinkedIn-ready carousel. It runs in any coding agent that
 supports skills (`SKILL.md`): Claude Code, Codex, Cursor, GitHub Copilot and others.
 
 <p>
@@ -13,6 +13,23 @@ supports skills (`SKILL.md`): Claude Code, Codex, Cursor, GitHub Copilot and oth
 </p>
 
 <sub>Slides from sample data.</sub>
+
+## How a run goes
+
+Three steps. Your agent says hello, lists what it will look at, and asks you to connect any MCP
+servers you want counted before it starts:
+
+1. **Preflight.** Your agent looks around for about a minute, read-only: GitHub (through `gh`, if
+   you're signed in), the git repos in your usual code folders (WSL too), your git identities, the MCP
+   servers attached to the agent (names only), AI coding tool logs (counts and timestamps, never
+   prompt text), and last year's wrap.
+2. **Intake.** Four quick rounds of questions about what it found: who you are (and any other
+   accounts to count), your projects (keep, rename or remove), which repos show and under what name,
+   and which data sources to use.
+3. **Generate, review, edit.** It collects the data and writes the deck, jokes included, then shows it
+   to you as a table in chat with three dev personalities to pick from. Ask for changes ("spicier",
+   "drop the streak slide"), or go back to Intake, until you approve. Then you get the site and the
+   carousel.
 
 ## What it counts
 
@@ -28,8 +45,8 @@ Commits that show up in several places are merged by SHA, so nothing is counted 
 
 ## Bring any data source
 
-Your year isn't only in git. Your agent looks through the MCP servers you already have connected, picks
-out the ones with something to say about your year, and asks which ones to include:
+Your year isn't only in git. Your agent looks at the MCP servers you already have connected, asks
+about the ones with something to say about your year, and collects the ones you keep:
 
 - **Toggl**: hours tracked, top projects, the timer you forgot to stop
 - **Expo / EAS**: builds, failed builds, store releases, app ratings
@@ -85,13 +102,13 @@ deliberate.
 macOS and Linux (swap in the folder for your agent):
 
 ```bash
-git clone --branch v0.1.0 https://github.com/randyramig/dev-wrapped ~/.agents/skills/dev-wrapped
+git clone --branch v0.3.2 https://github.com/randyramig/dev-wrapped ~/.agents/skills/dev-wrapped
 ```
 
 Windows (PowerShell):
 
 ```powershell
-git clone --branch v0.1.0 https://github.com/randyramig/dev-wrapped "$env:USERPROFILE\.agents\skills\dev-wrapped"
+git clone --branch v0.3.2 https://github.com/randyramig/dev-wrapped "$env:USERPROFILE\.agents\skills\dev-wrapped"
 ```
 
 If Codex doesn't list the skill, clone it into `~/.codex/skills/dev-wrapped` instead. To update
@@ -107,8 +124,8 @@ later: `git -C <folder> fetch --tags`, then check out the newer tag.
 **Check it works.** Start a new chat after installing: many agents only load skills when a chat or
 session starts, so the one you installed from may not see it. If the new chat doesn't either,
 restart the agent (in Claude Code, `/reload-skills` also works). Then ask: *"Make my dev wrapped for 2026."* The
-skill should start by looking around your machine (`wrapped.py discover`) and asking about your
-sources.
+skill should say what it's about to look at, run its Preflight (`wrapped.py preflight`) once you say go, and ask you
+about what it found.
 
 ## Run it without an agent
 
@@ -121,8 +138,9 @@ python3 scripts/wrapped.py all --dir ~/dev-wrapped/2026    # collect, aggregate,
 ```
 
 You get `~/dev-wrapped/2026/site/index.html` and `~/dev-wrapped/2026/carousel/` (PNGs plus a PDF for a LinkedIn
-document post). Without an agent you get the stock jokes; write your own in `~/dev-wrapped/2026/data/copy.json` (see
-`references/copywriting.md`).
+document post). Without an agent you get the stock jokes. To write your own, run `wrapped.py wrap` to get
+`~/dev-wrapped/2026/wrap.md`, edit it (see `references/wrap-format.md` and `references/copywriting.md`),
+then `wrapped.py export` again.
 
 ## Privacy
 
@@ -138,9 +156,9 @@ document post). Without an agent you get the stock jokes; write your own in `~/d
   `custom_collectors` in the config.
 - From Claude Code, Codex and Copilot Chat logs, only counts, timestamps and token usage are kept, never prompts or replies.
 - Commit messages aren't stored unless you turn that on; only flags like "this one says wip" are kept.
-- Privacy is set per owner: show an org's repos by name, as "Secret project #n", under one label such
-  as "Secret client app", or hide them. Private repos of other owners stay secret unless you say
-  otherwise, and a project keeps one name and one number on every slide, whichever source it came from.
+- You see every repo in Intake before anything is collected, and set the name each one shows
+  under, or hide it. Someone else's private repos are marked, and the agent points out any that still
+  show by their real name. A project keeps one name on every slide, whichever source it came from.
 - Extra sources go through a validator that refuses emails, tokens and raw text, so only counts,
   dates and names you approve make it onto a slide.
 - Each wrap lives in its own folder in your home, `~/dev-wrapped/<year>`, outside any repo, with a

@@ -15,6 +15,7 @@ import os
 from collections import Counter, defaultdict
 
 OWNER_PREFIX = "@"  # canonical form of a bare owner name used as a project ("Acme" in Toggl)
+PROJECT_PREFIX = "+"  # canonical form of a project named in Intake ("Acme"), which may span repos
 BUILTIN_ORDER = ("local_git", "github", "azure_devops", "jira", "linear", "agents")
 
 
@@ -49,8 +50,15 @@ class Namer:
         self.aliases = {k.lower(): v for k, v in (p.get("aliases") or {}).items()}
         self.owner_rules = {k.lower(): v for k, v in (p.get("owners") or {}).items()}
         self.keep_owner = p.get("show_repo_owner", False)
-        # what each project or owner is to the user ("day job", "client", "DIY"), for the copy
-        self.kinds = {k.lower(): v for k, v in (cfg.get("project_kinds") or {}).items()}
+        # projects from Intake (`projects` in the config): a name an extra source tags its events with
+        # ("Acme"), covering one or more repos. Numbers group by project ("440 commits for Acme").
+        self.projects, self.repo_project = {}, {}
+        for pname, proj in (cfg.get("projects") or {}).items():
+            if not isinstance(proj, dict):
+                continue
+            self.projects[pname.lower()] = pname
+            for r in proj.get("repos") or []:
+                self.repo_project.setdefault(str(r).lower(), pname)
 
         lg, gh = src.get("local_git", {}), src.get("github", {})
         self.login = (gh.get("login") or cfg.get("github_login") or "").lower()
@@ -80,12 +88,19 @@ class Namer:
             if "/" not in name and parent in self.owners:
                 self.local_owner[name.lower()] = self.owners[parent]
         self.secret_ids = {}
+        # answers given under one spelling of a name (Intake lists `playground`, the data
+        # resolves it to `you/playground`) hold for the name the slides use too
+        for table in (self.repo_project, self.rename):
+            for k, v in list(table.items()):
+                table.setdefault(self.canonical(k).lower(), v)
+        self.hide = self.hide + [self.canonical(h) for h in self.hide
+                                 if not any(ch in h for ch in "*?[") and self.canonical(h) != h]
 
     # ------------------------------------------------------------ resolving
 
     def canonical(self, raw):
         """An alias can be keyed by the raw name a source used (`dev_wrapped`) or by the name as the
-        `names` table shows it (`randyramig/dev_wrapped`), so resolve, then look the result up again."""
+        `names` table shows it (`you/dev_wrapped`), so resolve, then look the result up again."""
         if not raw:
             return raw
         name = self._resolve(raw)
@@ -114,6 +129,8 @@ class Namer:
             return f"{self.local_owner[low]}/{name}"
         if len(self.by_short.get(low, ())) == 1:
             return next(iter(self.by_short[low]))
+        if low in self.projects:
+            return PROJECT_PREFIX + self.projects[low]
         if low in self.owners:
             return OWNER_PREFIX + self.owners[low]
         return name
@@ -147,7 +164,7 @@ class Namer:
     def matched(self, raw):
         """Whether a name resolved to a known repo or owner."""
         c = self.canonical(raw)
-        return "/" in c or c.startswith(OWNER_PREFIX) or c.lower() in self.aliases
+        return "/" in c or c.startswith((OWNER_PREFIX, PROJECT_PREFIX)) or c.lower() in self.aliases
 
     def show(self, raw, unmatched="show"):
         """unmatched="secret" for names from trackers and other extras: a project name nobody has
@@ -165,16 +182,19 @@ class Namer:
             return self._secret(c)
         if rule not in ("show", "hide"):
             return rule  # a label for everything this owner has
-        if c.startswith(OWNER_PREFIX):
+        if c.startswith((OWNER_PREFIX, PROJECT_PREFIX)):
             return c[1:]
         return c if self.keep_owner else _short(c)
 
-    def kind(self, raw):
-        """What the user said this project is: set per project or per owner in `project_kinds`."""
+    def project(self, raw):
+        """The Intake project a name belongs to: the project itself (`+Acme`), or the one listing the
+        repo. None for a name no project covers."""
         c = self.canonical(raw)
-        for key in (str(raw).lower(), c.lower(), (self.owner(c) or "").lower()):
-            if key and key in self.kinds:
-                return self.kinds[key]
+        if c.startswith(PROJECT_PREFIX):
+            return c[1:]
+        for key in (str(raw).lower(), c.lower()):
+            if key in self.repo_project:
+                return self.repo_project[key]
         return None
 
     def _secret(self, canon):
@@ -248,7 +268,7 @@ def report(cfg, src):
     for sname, s in src.items():
         raws = {c.get("repo") for c in s.get("commits") or []}
         raws |= {x.get("project") for x in s.get("sessions") or []}
-        # names a tracker, build or deploy service uses: they decide `by_kind`, so they need an answer too
+        # names a tracker, build or deploy service uses: they decide `by_project`, so they need an answer too
         # (built-in sources' issues are skipped: GitHub lists issues filed on anyone's repo, which never show)
         built_in = sname in ("local_git", "github", "agents", "azure_devops")
         named = {x.get("project") for k in ("events", "issues") for x in s.get(k) or []
@@ -294,12 +314,12 @@ def report(cfg, src):
                          + (f" Best guess: `{guess[1:] if guess.startswith(OWNER_PREFIX) else guess}`"
                             f" (alias it only once the user says yes)." if guess else ""))
         if canon in session_only:
-            side.append(f"- {i} `{canon}`: shown as {shown}, kind {namer.kind(canon) or '-'}")
+            side.append(f"- {i} `{canon}`: shown as {shown}, project {namer.project(canon) or '-'}")
             continue
         where = ", ".join(f"{s}" + (f" ({', '.join(sorted(r))})" if r != {canon} else "")
                           for s, r in sorted(mentions[canon].items()))
         rows.append(f"| {i} | {_cell(canon)} | {_cell(owner or '-')} | {vis} | {per_project[canon]} | "
-                    f"{_cell(where)} | {_cell(shown)} | {_cell(namer.kind(canon) or '-')} |")
+                    f"{_cell(where)} | {_cell(shown)} | {_cell(namer.project(canon) or '-')} |")
 
     # two names that differ only in case, dashes or underscores (dev-wrapped, dev_wrapped) are
     # probably one project; the user decides
@@ -316,7 +336,7 @@ def report(cfg, src):
                          f"`{'`, `'.join(rest)}` look{'s' if len(rest) == 1 else ''} like #{numbered[keep]} `{keep}`: one project? "
                          f"(alias them in privacy.aliases)")
 
-    out = ["| # | Project | Owner | Visibility | Commits | Appears in | Shown as | Kind |",
+    out = ["| # | Project | Owner | Visibility | Commits | Appears in | Shown as | Project |",
            "|---|---|---|---|---|---|---|---|", *rows]
     if side:
         out += ["", f"Only opened in AI sessions, no commits ({len(side)}; they count toward agent stats, "

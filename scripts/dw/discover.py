@@ -236,6 +236,202 @@ def ai_logs():
     return found
 
 
+# ---------------------------------------------------------------- preflight: per repo, per person
+
+GIT = ["git", "-c", "safe.directory=*", "-c", "core.quotepath=off"]
+REMOTE_NAME_RE = re.compile(r"url\s*=\s*\S*?[:/]([^/:\s]+/[^/\s]+?)(?:\.git)?/?\s*$", re.M)
+
+
+def _git_config_path(repo):
+    if os.path.isfile(os.path.join(repo, ".git")):  # a worktree
+        try:
+            with open(os.path.join(repo, ".git"), errors="ignore") as f:
+                gitdir = f.read().split("gitdir:", 1)[-1].strip()
+        except OSError:
+            return None
+        return os.path.join(os.path.dirname(os.path.dirname(gitdir)), "config")
+    return os.path.join(repo, ".git", "config")
+
+
+def remote_name(repo):
+    """`owner/name` from the repo's first remote, or None when it has no remote."""
+    try:
+        with open(_git_config_path(repo) or "", errors="ignore") as f:
+            m = REMOTE_NAME_RE.search(f.read())
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+def repo_rows(roots, emails, names, year, max_depth=4):
+    """One row per repo with this year's activity by the user: clones and worktrees of one remote
+    collapse into one row, and a commit found in two of them counts once. Counts and dates only."""
+    emails = {e.lower() for e in emails if e}
+    names = {n.lower() for n in names if n}
+    since, until = f"{year}-01-01", f"{year + 1}-01-01"
+    rows = {}
+    seen_paths = set()
+    for root in roots:
+        for path in _find_repos(root, max_depth=max_depth):
+            key = os.path.normcase(os.path.abspath(path))
+            if key in seen_paths:
+                continue
+            seen_paths.add(key)
+            remote = remote_name(path)
+            name = remote or os.path.basename(path.rstrip("/\\"))
+            try:
+                r = subprocess.run([*GIT, "-C", path, "log", "--branches", "--tags", "--remotes", "HEAD",
+                                    "--no-merges", f"--since={since}", f"--until={until}",
+                                    "--format=%H%x1f%ae%x1f%an%x1f%aI"],
+                                   capture_output=True, text=True, errors="replace", timeout=60)
+                out = r.stdout if r.returncode == 0 else ""
+            except (OSError, subprocess.SubprocessError):
+                out = ""
+            row = rows.setdefault(name.lower(), {"repo": name, "owner": name.split("/")[0] if remote else None,
+                                                 "paths": [], "shas": set(), "last_commit": None,
+                                                 "has_remote": bool(remote)})
+            row["paths"].append(path)
+            for ln in out.splitlines():
+                parts = ln.split("\x1f")
+                if len(parts) < 4 or not parts[3].startswith(str(year)):
+                    continue
+                sha, email, aname, ts = parts[:4]
+                if (emails or names) and email.lower() not in emails and aname.lower() not in names:
+                    continue
+                row["shas"].add(sha)
+                if not row["last_commit"] or ts > row["last_commit"]:
+                    row["last_commit"] = ts
+    # a repo with no remote in a folder named after an owner (~/repos/acme/x) is that owner's, as
+    # projects.Namer resolves it, so Intake and the slides agree on its name
+    owners = {r["owner"].lower(): r["owner"] for r in rows.values() if r["owner"]}
+    for row in list(rows.values()):
+        parent = os.path.basename(os.path.dirname(row["paths"][0].rstrip("/\\"))).lower()
+        if not row["has_remote"] and parent in owners:
+            row["owner"] = owners[parent]
+            row["repo"] = f"{owners[parent]}/{row['repo']}"
+    out = []
+    for row in rows.values():
+        out.append({"repo": row["repo"], "owner": row["owner"], "commits": len(row.pop("shas")),
+                    "last_commit": (row["last_commit"] or "")[:10] or None, "has_remote": row["has_remote"],
+                    "never_pushed": not row["has_remote"], "paths": row["paths"]})
+    return sorted(out, key=lambda r: (-r["commits"], r["repo"].lower()))
+
+
+def _first_line_with(path, pick, limit=40):
+    """The first value pick(event) returns in the first `limit` lines of a JSONL log, or None."""
+    try:
+        with open(path, errors="replace") as f:
+            for i, line in enumerate(f):
+                if i >= limit:
+                    break
+                try:
+                    v = pick(json.loads(line))
+                except (ValueError, AttributeError, TypeError):
+                    continue
+                if v:
+                    return v
+    except OSError:
+        pass
+    return None
+
+
+def _folder(cwd):
+    path = (cwd or "").replace("\\", "/").rstrip("/")
+    if not path:
+        return None
+    parent = os.path.basename(os.path.dirname(path)).lower()
+    if parent in ("users", "home") or path == "/root":
+        return None  # a session started in a home folder belongs to no project
+    return os.path.basename(path)
+
+
+def ai_folders(year):
+    """{folder name: sessions this year} from AI tool logs, judged by file dates, so Intake can list
+    folders only an AI session opened. Reads only each log's working folder, never prompt text."""
+    from datetime import datetime
+    out = Counter()
+
+    def this_year(p):
+        try:
+            return datetime.fromtimestamp(os.path.getmtime(p)).year == year
+        except OSError:
+            return False
+
+    for home in homes():
+        for p in glob.glob(os.path.join(home, ".claude", "projects", "*", "*.jsonl")):
+            if this_year(p):
+                f = _folder(_first_line_with(p, lambda e: e.get("cwd")))
+                if f:
+                    out[f] += 1
+        for p in glob.glob(os.path.join(home, ".codex", "sessions", "**", "*.jsonl"), recursive=True):
+            if this_year(p):
+                f = _folder(_first_line_with(p, lambda e: (e.get("payload") or {}).get("cwd")
+                                             if e.get("type") == "session_meta" else None))
+                if f:
+                    out[f] += 1
+    for ud in vscode_user_dirs():
+        for p in copilot_chat_files(ud):
+            if not this_year(p) or "workspaceStorage" not in p:
+                continue
+            ws = os.path.join(os.path.dirname(os.path.dirname(p)), "workspace.json")
+            try:
+                with open(ws, encoding="utf-8") as fh:
+                    uri = (json.load(fh) or {}).get("folder") or ""
+            except (OSError, ValueError):
+                continue
+            from urllib.parse import unquote
+            f = _folder(unquote(uri).split("://", 1)[-1])
+            if f:
+                out[f] += 1
+    return dict(out)
+
+
+# Windows names its zones its own way ("Pacific Standard Time"); the common ones, as IANA names.
+WINDOWS_ZONES = {
+    "Pacific Standard Time": "America/Los_Angeles", "Mountain Standard Time": "America/Denver",
+    "US Mountain Standard Time": "America/Phoenix", "Central Standard Time": "America/Chicago",
+    "Eastern Standard Time": "America/New_York", "Alaskan Standard Time": "America/Anchorage",
+    "Hawaiian Standard Time": "Pacific/Honolulu", "Atlantic Standard Time": "America/Halifax",
+    "Newfoundland Standard Time": "America/St_Johns", "Canada Central Standard Time": "America/Regina",
+    "SA Pacific Standard Time": "America/Bogota", "Central Standard Time (Mexico)": "America/Mexico_City",
+    "E. South America Standard Time": "America/Sao_Paulo", "Argentina Standard Time": "America/Buenos_Aires",
+    "GMT Standard Time": "Europe/London", "Greenwich Standard Time": "Atlantic/Reykjavik",
+    "W. Europe Standard Time": "Europe/Berlin", "Romance Standard Time": "Europe/Paris",
+    "Central Europe Standard Time": "Europe/Budapest", "Central European Standard Time": "Europe/Warsaw",
+    "E. Europe Standard Time": "Europe/Chisinau", "FLE Standard Time": "Europe/Kiev",
+    "GTB Standard Time": "Europe/Bucharest", "Russian Standard Time": "Europe/Moscow",
+    "Turkey Standard Time": "Europe/Istanbul", "Israel Standard Time": "Asia/Jerusalem",
+    "South Africa Standard Time": "Africa/Johannesburg", "Arabian Standard Time": "Asia/Dubai",
+    "India Standard Time": "Asia/Kolkata", "SE Asia Standard Time": "Asia/Bangkok",
+    "China Standard Time": "Asia/Shanghai", "Singapore Standard Time": "Asia/Singapore",
+    "Tokyo Standard Time": "Asia/Tokyo", "Korea Standard Time": "Asia/Seoul",
+    "AUS Eastern Standard Time": "Australia/Sydney", "E. Australia Standard Time": "Australia/Brisbane",
+    "W. Australia Standard Time": "Australia/Perth", "New Zealand Standard Time": "Pacific/Auckland",
+    "UTC": "UTC", "Coordinated Universal Time": "UTC",
+}
+
+
+def system_timezone():
+    """This machine's time zone as an IANA name, or None when it can't tell."""
+    tz = os.environ.get("TZ")
+    if tz and "/" in tz:
+        return tz.lstrip(":")
+    if os.name == "nt":
+        code, out, _ = _run(["tzutil", "/g"])
+        return WINDOWS_ZONES.get(out.decode(errors="ignore").strip()) if code == 0 else None
+    try:
+        link = os.path.realpath("/etc/localtime")
+        if "zoneinfo/" in link:
+            return link.split("zoneinfo/", 1)[1]
+    except OSError:
+        pass
+    try:
+        with open("/etc/timezone") as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
 def discover():
     return {
         "wsl_distros": wsl_distros(),

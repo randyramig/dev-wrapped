@@ -18,8 +18,9 @@ slide => {
     if (!text) continue;
     if (r.right > box.right + 1 || r.bottom > box.bottom + 1 || el.scrollWidth > el.clientWidth + 2)
       out.push(`${name} runs off the slide: "${text.slice(0, 60)}"`);
-    // big display titles are meant to break into short lines; body text shouldn't end on one word
-    if (!['line', 'joke'].includes(name)) continue;
+    // big display titles are meant to break into short lines; body text shouldn't end on one word.
+    // A word broken at its hyphen is wrong anywhere.
+    const body = ['line', 'joke'].includes(name);
     const tops = [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let w = 0;
@@ -28,10 +29,26 @@ slide => {
       while ((m = re.exec(n.data))) {
         const rg = document.createRange(); rg.setStart(n, m.index); rg.setEnd(n, m.index + m[0].length);
         // a word broken at a hyphen (B-|sides) has a rect on each line it touches
-        for (const rc of rg.getClientRects()) tops.push([Math.round(rc.top), m[0], w]);
+        const rects = [...rg.getClientRects()];
+        for (const rc of rects) tops.push([Math.round(rc.top), m[0], w]);
+        if (new Set(rects.map(rc => Math.round(rc.top))).size > 1) {
+          // where it broke: the first character on a lower row. Flag it only at a hyphen; a long
+          // link broken without one has nowhere better to go
+          const top0 = Math.round(rects[0].top);
+          for (let i = 1; i < m[0].length; i++) {
+            const cr = document.createRange(); cr.setStart(n, m.index + i); cr.setEnd(n, m.index + i + 1);
+            const cb = cr.getBoundingClientRect();
+            if (cb.height && Math.round(cb.top) > top0) {
+              if (/[-\u2010]/.test(m[0][i - 1]))
+                out.push(`${name} breaks a word at its hyphen: "${m[0].slice(0, i)}|${m[0].slice(i)}"`);
+              break;
+            }
+          }
+        }
         w++;
       }
     }
+    if (!body) continue;
     const lines = [...new Set(tops.map(t => t[0]))];
     const last = tops.filter(t => t[0] === lines[lines.length - 1]);
     // one word alone on the last row, and not the tail of a word broken across rows (a long link)
@@ -84,10 +101,11 @@ def build(cfg, check_only=False):
                 png = os.path.join(out, f"{i:02d}-{sid}.png")
                 el.screenshot(path=png)
                 pngs.append(png)
-            problems += [f"{i:02d}-{sid}: {msg}" for msg in el.evaluate(CHECK_JS)]
+            problems += [f"{i:02d}-{sid}: {msg}".replace("\u2060", "").replace("\u200b", "")  # invisible in a report
+                         for msg in el.evaluate(CHECK_JS)]
         if check_only:
             browser.close()
-            _report(problems, "then check again (`slides --check`)")
+            _report(problems, "then check again (`render --check`)")
             return site
         pdf = os.path.join(out, "dev-wrapped-carousel.pdf")
         page.pdf(path=pdf, width="1080px", height="1350px", print_background=True,
@@ -110,8 +128,10 @@ def build(cfg, check_only=False):
 
 def _report(problems, then):
     if problems:
-        print(f"Text to fix (copy.json), {then}:")
+        print(f"Text to fix (wrap.md), {then}:")
         print("\n".join(f"- {m}" for m in problems))
-        print("To keep the last two words together, join them with a non-breaking space (\\u00a0 in JSON).")
+        print("To keep the last two words together, join them with &nbsp; in wrap.md (\\u00a0 in a v0.1 copy.json).")
+        print("To keep a hyphenated word on one row, put &wj; right after its hyphen (dev-&wj;wrapped); "
+              "to let a long link break, put &wbr; where it may (github.com/&wbr;you).")
     else:
         print("No text runs off a slide, and no paragraph ends on a lone word.")

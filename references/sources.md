@@ -45,7 +45,7 @@ whether `gh` is signed in, and which AI tools left logs on this machine, with ho
 
 The usual path for these trackers is their MCP server (see `mcp-sources.md`), with no token to make.
 The collectors below are a fallback for when there's no MCP server and the user asks for one: don't
-offer them in the interview.
+offer them in Intake.
 
 ### Azure DevOps
 

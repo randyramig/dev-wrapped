@@ -6,7 +6,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 
-from .common import NON_CODE, data_dir, log, parse_ts
+from .common import NON_CODE, NOT_SOURCES, data_dir, log, parse_ts
 from .projects import Namer, merge_ranked, ordered_sources
 
 try:
@@ -35,7 +35,7 @@ def _load_sources(cfg):
     out = {}
     for p in glob.glob(os.path.join(data_dir(cfg), "*.json")):
         name = os.path.splitext(os.path.basename(p))[0]
-        if name in ("wrapped", "copy"):
+        if name in NOT_SOURCES:
             continue
         with open(p, encoding="utf-8") as f:
             out[name] = json.load(f)
@@ -117,18 +117,18 @@ def build(cfg):
     for c in commits:
         if not c.get("_import"):
             repo_lines[c["repo"]] += (c.get("additions") or 0) + (c.get("deletions") or 0)
-    shown_commits, shown_lines, shown_kind = Counter(), Counter(), {}
-    kinds = defaultdict(lambda: {"commits": 0, "projects": set()})
+    shown_commits, shown_lines, shown_proj = Counter(), Counter(), {}
+    groups = defaultdict(lambda: {"commits": 0, "repos": set()})
     for r, n in by_repo.items():
         if not namer.hidden(r):  # several repos can share one label ("Secret client app")
             shown_commits[namer.show(r)] += n
             shown_lines[namer.show(r)] += repo_lines[r]
-            k = namer.kind(r)
-            shown_kind.setdefault(namer.show(r), k)
+            k = namer.project(r)
+            shown_proj.setdefault(namer.show(r), k)
             if k:
-                kinds[k]["commits"] += n
-                kinds[k]["projects"].add(namer.show(r))
-    top_repos = [{"name": k, "commits": n, "lines": shown_lines[k], "kind": shown_kind.get(k)}
+                groups[k]["commits"] += n
+                groups[k]["repos"].add(namer.show(r))
+    top_repos = [{"name": k, "commits": n, "lines": shown_lines[k], "project": shown_proj.get(k)}
                  for k, n in shown_commits.most_common(5)]
 
     # ---------------------------------------------------- languages (commit-weighted)
@@ -221,14 +221,14 @@ def build(cfg):
     bugs = sum(1 for i in closed if (i.get("kind") or "").lower() in ("bug", "defect") or
                "bug" in [l.lower() for l in i.get("labels", [])])
     ticket_sources = sorted({i["source"] for i in issues})
-    # tickets split by what the user says each project is (client tickets vs volunteer tickets)
-    tickets_by_kind, closed_ids = defaultdict(Counter), {id(i) for i in closed}
+    # tickets split by Intake project (Acme tickets vs Orbit tickets)
+    tickets_by_project, closed_ids = defaultdict(Counter), {id(i) for i in closed}
     for i in issues:
-        k = namer.kind(i["project"]) if i.get("project") and not namer.hidden(i["project"]) else None
+        k = namer.project(i["project"]) if i.get("project") and not namer.hidden(i["project"]) else None
         if k:
-            tickets_by_kind[k]["touched"] += 1
-            tickets_by_kind[k]["closed"] += id(i) in closed_ids
-            tickets_by_kind[k][f"closed_in_{i['source']}"] += id(i) in closed_ids
+            tickets_by_project[k]["touched"] += 1
+            tickets_by_project[k]["closed"] += id(i) in closed_ids
+            tickets_by_project[k][f"closed_in_{i['source']}"] += id(i) in closed_ids
 
     # ---------------------------------------------------- agents
     sessions = src.get("agents", {}).get("sessions", [])
@@ -236,7 +236,7 @@ def build(cfg):
     if sessions:
         per_tool = defaultdict(lambda: Counter())
         proj_minutes, tools, models, ahours = Counter(), Counter(), Counter(), Counter()
-        proj_kind = {}
+        proj_group = {}
         for s in sessions:
             t = per_tool[s["tool"]]
             t["sessions"] += 1
@@ -246,7 +246,7 @@ def build(cfg):
             t["minutes"] += s["active_minutes"]
             if s.get("project") and not namer.hidden(s["project"]):
                 proj_minutes[namer.show(s["project"])] += s["active_minutes"]
-                proj_kind.setdefault(namer.show(s["project"]), namer.kind(s["project"]))
+                proj_group.setdefault(namer.show(s["project"]), namer.project(s["project"]))
             tools.update(s.get("tools", {}))
             models.update(s.get("models", {}))
             ahours.update({int(k): v for k, v in s.get("hours", {}).items()})
@@ -261,7 +261,7 @@ def build(cfg):
             "cache_read_tokens": sum(t["cache_read"] for t in per_tool.values()),
             "hours": round(sum(t["minutes"] for t in per_tool.values()) / 60, 1),
             "by_tool": {k: {kk: round(vv, 1) for kk, vv in v.items()} for k, v in per_tool.items()},
-            "top_projects": [{"name": k, "hours": round(v / 60, 1), "kind": proj_kind.get(k)}
+            "top_projects": [{"name": k, "hours": round(v / 60, 1), "project": proj_group.get(k)}
                              for k, v in proj_minutes.most_common(5)],
             "top_tools": [{"name": k, "uses": v} for k, v in tools.most_common(5)],
             "models": [{"name": k, "turns": v} for k, v in models.most_common(4)],
@@ -318,14 +318,16 @@ def build(cfg):
                 "reviews": (gh.get("totals") or {}).get("totalPullRequestReviewContributions", 0)},
         "tickets": {"touched": len(issues), "closed": len(closed), "canceled": canceled, "bugs_closed": bugs,
                     "sources": ticket_sources,
-                    "by_kind": {k: {n: v for n, v in c.items() if v} for k, c in tickets_by_kind.items()}},
+                    "by_project": {k: {n: v for n, v in c.items() if v} for k, c in tickets_by_project.items()}},
         "agent": agent,
         "copilot": copilot,
         "agent_coauthored_commits": dict(coauthors),
+        # humblebrag counts from GitHub, for lines and jokes on the existing slides (not slides of their own)
+        "github": {k: v for k, v in (gh.get("brag") or {}).items() if k != "private"} or None,
     }
-    # what the user said each group of projects is (day job, client, DIY...): copy material
-    stats["project_kinds"] = {k: {"commits": v["commits"], "projects": sorted(v["projects"])}
-                              for k, v in kinds.items()}
+    # commits per Intake project ("440 commits for Acme"): copy material
+    stats["projects"] = {k: {"commits": v["commits"], "repos": sorted(v["repos"])}
+                         for k, v in sorted(groups.items(), key=lambda kv: -kv[1]["commits"])}
     stats["extras"] = _extras(src, order, cfg, local, namer)
     stats["ai"] = _ai(src, cfg, local, namer)
     stats["persona"] = pick_persona(stats)
@@ -444,18 +446,18 @@ def _extras(src, order, cfg, local, namer):
             items = r.get("items") or []
             if r.get("kind") == "projects":
                 items = merge_ranked([dict(it, name=namer.show(it["name"], unmatched="secret"),
-                                           kind=namer.kind(it["name"])) for it in items
+                                           project=namer.project(it["name"])) for it in items
                                       if not namer.hidden(it["name"])])
             rankings.append(dict(r, items=items))
         months = Counter(dt.strftime("%B") for dt, _ in evs)
-        # events that name a project, split by what the user says that project is (DIY, client...)
-        by_kind = defaultdict(Counter)
+        # events that name a project, split by Intake project
+        by_project = defaultdict(Counter)
         for dt, e in evs:
-            k = namer.kind(e["project"]) if e.get("project") and not namer.hidden(e["project"]) else None
+            k = namer.project(e["project"]) if e.get("project") and not namer.hidden(e["project"]) else None
             if k:
-                by_kind[k]["events"] += e.get("count") or 1
-                by_kind[k]["weekend_events"] += (e.get("count") or 1) if dt.weekday() >= 5 else 0
-                by_kind[k]["minutes"] += e.get("minutes") or 0
+                by_project[k]["events"] += e.get("count") or 1
+                by_project[k]["weekend_events"] += (e.get("count") or 1) if dt.weekday() >= 5 else 0
+                by_project[k]["minutes"] += e.get("minutes") or 0
         out[name] = {
             "label": d.get("label") or name,
             "category": d.get("category", "other"),
@@ -472,7 +474,7 @@ def _extras(src, order, cfg, local, namer):
             "busiest_month": months.most_common(1)[0][0] if months else None,
             "weekend_events": sum(1 for dt, _ in evs if dt.weekday() >= 5),
             "friday_events": sum(1 for dt, _ in evs if dt.weekday() == 4),
-            "by_kind": {k: dict(v) for k, v in by_kind.items()},
+            "by_project": {k: dict(v) for k, v in by_project.items()},
         }
     return out
 
@@ -515,4 +517,7 @@ def pick_persona(s):
     p = next(x for x in PERSONAS if x[0] == key)
     return {"key": key, "title": p[1], "tagline": p[2],
             "runner_up": next(x[1] for x in PERSONAS if x[0] == ranked[1][0]),
+            # the top three, for the agent to offer as choices in Review
+            "options": [{"key": k, "title": x[1], "tagline": x[2], "score": round(v, 2)}
+                        for k, v in ranked[:3] for x in PERSONAS if x[0] == k],
             "scores": {k: round(v, 2) for k, v in ranked}}

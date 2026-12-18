@@ -11,7 +11,7 @@ import json
 import os
 import re
 
-from .common import data_dir, in_year, log, parse_ts, write_source
+from .common import NOT_SOURCES, data_dir, in_year, log, parse_ts, write_source
 
 CATEGORIES = ("time_tracking", "deploys", "builds", "database", "issues", "errors",
               "calendar", "music", "reviews", "other")
@@ -24,7 +24,7 @@ MAX_FACT = 160       # fun facts
 MAX_EVENTS = 200000
 
 # Built-in source names an extra may not shadow (they have their own collectors and slides).
-RESERVED = {"local_git", "github", "azure_devops", "agents", "copilot", "wrapped", "copy"}
+RESERVED = {"local_git", "github", "azure_devops", "agents", "copilot", *NOT_SOURCES}
 # Names that may carry the shared keys collected by the agent instead of an API collector.
 SHARED_KEYS = ("commits", "prs", "issues")
 
@@ -402,7 +402,7 @@ def present(cfg):
     out = {}
     for p in glob.glob(os.path.join(data_dir(cfg), "*.json")):
         name = os.path.splitext(os.path.basename(p))[0]
-        if name in ("wrapped", "copy"):
+        if name in NOT_SOURCES:
             continue
         try:
             with open(p, encoding="utf-8") as f:

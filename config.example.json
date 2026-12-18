@@ -8,7 +8,7 @@
   "exclude_commits": [],
   "import_min_files": 300,
   "ai": {"not_my_skills": []},
-  "project_kinds": {},
+  "projects": {},
   "copy_style": {"jokes": "medium", "focus": [], "persona": "pick"},
   "custom_collectors": [],
 

@@ -1,9 +1,15 @@
-"""Turn wrapped.json (+ optional copy.json written by Claude) into a self-contained index.html."""
+"""Turn wrapped.json, plus the copy (wrap.md, or copy.json from v0.1), into a self-contained index.html."""
 import json
 import os
 from datetime import date
 
+from . import wrapmd
 from .common import data_dir, log
+
+WRAP_MD = "wrap.md"
+SKILL_LINK = "github.com/randyramig/dev-wrapped"
+WJ = "\u2060"  # word joiner: no line break here (wrap.md writes it as &wj;)
+WBR = "\u200b"  # zero-width space: a line may break here (wrap.md writes it as &wbr;)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, "..", "..", "assets", "template.html")
@@ -166,7 +172,8 @@ def default_slides(s):
                             "line": per["tagline"]}})
     slides.append({"id": "outro", "kind": "outro",
                    "copy": {"title": f"That's a wrap on {s['year']}.",
-                            "line": "Made with dev-wrapped. Make yours with Claude Code."}})
+                            # the link may break after its last slash, never at the hyphen in "dev-wrapped"
+                            "line": f"Make yours with dev-wrapped: {_breakable(SKILL_LINK)}"}})
     return slides
 
 
@@ -325,22 +332,40 @@ def apply_copy(slides, custom):
     return slides, warn
 
 
-def deck(cfg):
-    """The slides as they'll render: defaults, with copy.json applied. Also returns the warnings and
-    the optional slides left off (turned on by naming them in copy.json)."""
-    dd = data_dir(cfg)
-    with open(os.path.join(dd, "wrapped.json"), encoding="utf-8") as f:
-        stats = json.load(f)
-    slides, custom = default_slides(stats), {}
-    copy_path = os.path.join(dd, "copy.json")
-    if os.path.exists(copy_path):
-        with open(copy_path, encoding="utf-8") as f:
+def load_stats(cfg):
+    with open(os.path.join(data_dir(cfg), "wrapped.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def copy_source(cfg):
+    """Where the copy comes from: wrap.md in the working folder, else data/copy.json (v0.1), else none."""
+    md = os.path.join(cfg["_workdir"], WRAP_MD)
+    if os.path.exists(md):
+        return md
+    cj = os.path.join(data_dir(cfg), "copy.json")
+    return cj if os.path.exists(cj) else None
+
+
+def deck(cfg, use_copy=True):
+    """The slides as they'll render: defaults, with wrap.md (or copy.json) applied. Also returns the
+    warnings, the optional slides left off, and the numbers and rows that differ from the data."""
+    stats = load_stats(cfg)
+    slides, custom, warn = default_slides(stats), {}, []
+    path = copy_source(cfg) if use_copy else None
+    if path and path.endswith(".md"):
+        with open(path, encoding="utf-8") as f:
+            custom, warn = wrapmd.parse(f.read(), slides)
+        warn = [f"wrap.md: {w}" for w in warn]
+    elif path:
+        with open(path, encoding="utf-8") as f:
             custom = json.load(f)
+    changed = wrapmd.overrides(slides, custom)
     optional = [sl["id"] for sl in slides if sl.get("optional")]
-    slides, warn = apply_copy(slides, custom)
+    slides, more = apply_copy(slides, custom)
+    warn += [f"{os.path.basename(path) if path else 'copy'}: {w}" for w in more]
     shown = {sl["id"] for sl in slides}
     off = [i for i in optional if i not in shown and i not in (custom.get("skip") or [])]
-    return stats, slides, warn, off
+    return stats, slides, warn, off, changed
 
 
 def describe(slides):
@@ -367,12 +392,42 @@ def describe(slides):
     return "\n".join(out)
 
 
+def _breakable(link):
+    head, _, tail = link.rpartition("/")
+    return f"{head}/{WBR}{tail.replace('-', '-' + WJ)}" if head else link.replace("-", "-" + WJ)
+
+
+def _cell(text):
+    """Slide text for a chat table: word joiners and no-break spaces read as plain text there."""
+    return str(text or "").replace(WJ, "").replace(WBR, "").replace("\u00a0", " ").replace("|", "\\|").replace("\n", " ")
+
+
+def table(slides):
+    """The deck as a markdown table, for Review in chat: what each slide shows, nothing it hides."""
+    out = ["| # | Slide | Big number / rows | Title | Line | Joke |", "|---|---|---|---|---|---|"]
+    for i, sl in enumerate(slides, 1):
+        c, shows = sl["copy"], wrapmd.VISIBLE.get(sl["kind"], ())
+        if sl["kind"] in ("number", "calendar"):
+            big = _fmt(sl.get("number")) + ("+" if sl.get("plus") else "")
+        elif sl["kind"] == "clock":
+            big = sl.get("big", "")
+        elif sl.get("items"):
+            big = "; ".join(f"{it['label']}: {it['value']}" for it in sl["items"])
+        else:
+            big = ""
+        title = (f"{c['kicker']} / " if c.get("kicker") and "kicker" in shows else "") + (c.get("title") or "")
+        out.append(f"| {i} | {sl['id']} | {_cell(big)} | {_cell(title)} | "
+                   f"{_cell(c.get('line') if 'line' in shows else '')} | "
+                   f"{_cell(c.get('joke') if 'joke' in shows else '')} |")
+    return "\n".join(out)
+
+
 def build(cfg):
-    stats, slides, warn, _ = deck(cfg)
+    stats, slides, warn, _, _ = deck(cfg)
     for w in warn:
-        log(f"copy.json: {w}")
-    if os.path.exists(os.path.join(data_dir(cfg), "copy.json")):
-        log("applied copy.json")
+        log(w)
+    if copy_source(cfg):
+        log(f"applied {os.path.basename(copy_source(cfg))}")
     payload = {"name": stats["name"], "year": stats["year"], "calendar": stats["calendar"],
                "theme": cfg.get("theme", {}), "slides": slides,
                "link": cfg.get("share_url") or "github.com/your-handle/dev-wrapped"}

@@ -25,33 +25,37 @@ has no MCP. Everything you collect ends up as `data/<name>.json` in the format i
 5. **Ask before showing names.** Client, project and app names can be confidential. Use
    `"kind": "projects"` on rankings so the privacy block applies, and check with the user.
 
-## Discovery: probe, check, record
+## List in Preflight, probe at Generate
 
-The user can have any MCP servers attached, and you can't know each one's quirks in advance. So don't
-rely on knowing them: probe each server, check for the kinds of failure any server can have, and
-record what you learn. The hints per service further down only save you a probe call.
+The user can have any MCP servers attached, and you can't know each one's quirks in advance. So you
+list them early without calling anything, and probe only the ones the user picks.
 
-Do this during the interview, after the built-in questions.
+**List (Preflight, no calls).** In Claude Code, MCP tools are named `mcp__<server>__<tool>`; look at
+your tool list, including deferred or searchable tools. Other agents (Codex, Cursor, Copilot, Gemini
+CLI) show MCP tools with a server prefix or in a tools panel; use whatever list you have. Group the
+tools by server, and group servers that are one service in several environments
+(`supabase-development`, `-staging`, `-production`) into one entry, defaulting to production or
+whichever holds real activity, so the same migrations aren't counted three times. From the tool
+names, guess in a few words what dated activity each could give ("deploys", "Jira issues"). Servers
+that only write, and email, chat, file storage, docs, calendar, music and sports servers, get
+`"useful": false`: Intake leaves them out. If the user asks for one, set it to `true` and run
+`intake --mcp` again. Trackers (Jira, Linear, Azure DevOps) come in this way, not through their API collectors: if one
+of those is enabled in a returning user's config, disable it once the MCP server covers the same
+tracker. The list format is in `intake-format.md`.
 
-1. **List the servers.** In Claude Code, MCP tools are named `mcp__<server>__<tool>`. Look at your
-   tool list, including deferred or searchable tools (in Claude Code, a ToolSearch for a keyword
-   loads them). Other agents (Codex, Cursor, Copilot, Gemini CLI) show MCP tools with a server prefix
-   or in a tools panel; use whatever list you have. Group the tools by server, and group servers that
-   are one service in several environments (`supabase-development`, `-staging`, `-production`):
-   offer the service once, defaulting to production or whichever holds real activity, so the same
-   migrations aren't counted three times.
-2. **Skip the obvious misses:** servers that only write; email, chat, file storage and docs servers;
-   fantasy sports and anything else unrelated to building software, unless the user asks. Calendars
-   and music are opt-in angles. Trackers (Jira, Linear, Azure DevOps) come in this way, not through
-   their API collectors: if one of those is enabled in a returning user's config, disable it once
-   the MCP server covers the same tracker.
-3. **Probe each remaining server** with one or two cheap read calls: a "who am I" or account tool
-   if there is one, and one call to the tool that would list dated activity, for the smallest window
-   and page size it takes (a day or a week, a few rows) and the fewest fields. A probe only needs to
-   show the shape of a row; a wide one pulls private text into the conversation (time entry
-   descriptions, commit messages, ticket titles). Read-only means read-only here too: where your client shows MCP tool annotations, trust
+**Probe (Generate, only the sources the user kept in Intake).**
+
+1. One or two cheap read calls: a "who am I" or account tool if there is one, and one call to the
+   tool that lists dated activity, for the smallest window and page size it takes (a day or a week,
+   a few rows) and the fewest fields. A probe only needs to show the shape of a row; a wide one pulls
+   private text into the conversation (time entry descriptions, commit messages, ticket titles).
+   Read-only means read-only here too: where your client shows MCP tool annotations, trust
    `readOnlyHint` and `destructiveHint`; otherwise judge by the tool's name and description.
-4. **Fill in a source card** for each server from what the probe showed:
+2. **Sign-in failures:** one line saying how to fix it in your own agent (`/mcp` or the claude.ai
+   connector settings in Claude Code, `codex mcp` in Codex, the MCP settings in Cursor or VS Code;
+   if you don't know, name the server), then skip that source and carry on. An account name that
+   may not be the user's: show it in the first Review round and ask whether it's theirs.
+3. **Fill in its card** in its `sources.extras` entry:
 
    | Field | What it says |
    |---|---|
@@ -62,22 +66,10 @@ Do this during the interview, after the built-in questions.
    | `read_tools` | The tools you'll use; every one read-only |
    | `notes` | Anything else that changes the numbers (needs an app ID, needs a fuller view) |
 
-5. **Report sign-ins in three groups** before offering anything: connected; needs sign-in (say how in
-   your own agent: `/mcp` or the claude.ai connector settings in Claude Code, `codex mcp` in Codex,
-   the MCP settings in Cursor or VS Code; if you don't know, say which server needs it); signed in under an account name that
-   may not be the user's (show the name and ask whether it's theirs; don't recommend leaving it out).
-6. **Propose.** List every candidate with what it would add and what limits it has, from its card:
-   "Railway: deploys and failed builds since May (up to 50 per service)". If your question tool caps
-   the options (often at four), ask in as many rounds as it takes, or group related services into one
-   option, so no candidate ends up only as a mention in the question text. Recommend the ones with
-   the most activity. Options are concrete choices only; anything the user must type goes in plain
-   chat.
-7. **Record.** Add each pick to `sources.extras` with its card:
-   `{"name": "railway", "via": "mcp", "server": "railway", "card": {"account": "...", "lists": "deploys
-   (list-deployments)", "reaches_back": "2026-05-23", "cap": 50}}`. Next year's run starts from the
-   card. A pick that can't be collected stays, with `"uncollectable": "<reason>"`.
-8. **Collect** (step 2 of SKILL.md), then add what you learned to the card (a cap you hit, a history
-   limit), so next year's run knows it.
+4. **Can't be collected** (no listing tool, or the only way in changes settings and the user says
+   no): keep the entry with `"uncollectable": "<reason>"`, and say so in the first Review round.
+5. **Collect**, then add what you learned to the card (a cap you hit, a history limit), so next
+   year's run knows it.
 
 ### Checks for any server
 
@@ -128,7 +120,7 @@ you have, and adapt.
 - Name `supabase`, category `database`.
 - Tools: `list_migrations` (versions are timestamps, so `2026…` means this year), `list_edge_functions`
   (versions, created and updated dates), `list_branches`, `get_advisors` for issues fixed if the user
-  wants. Several projects or environments: see step 2 of Discovery.
+  wants. Several projects or environments: see "List in Preflight" above.
 - **Never** `apply_migration`, `deploy_edge_function`, `execute_sql`, `create_*`, `run_notebook`, or
   secret and key tools.
 - Events: one per migration this year (`type: "migration"`), and one per edge function created this
@@ -220,8 +212,9 @@ you have, and adapt.
 
 ## Sources without an MCP
 
-Ask: "Anything else you'd like counted that we haven't covered?" For each answer, use the first path
-that works:
+When the user describes a source to add in Intake (in Other or in chat), ask anything missing in chat. Add it to `sources.extras`
+(`{"name": ..., "via": "cli" | "file" | "manual", "enabled": true}`), and use the first path that
+works:
 
 1. **A CLI that's already signed in.** Check with a harmless command first (`eas whoami`,
    `supabase projects list`, `vercel whoami`, `fly auth whoami`). Then use its JSON output, for

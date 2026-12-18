@@ -14,6 +14,9 @@ import urllib.request
 from datetime import datetime, timezone
 
 CONFIG_NAME = "dev-wrapped.config.json"
+# Files in data/ that aren't collected sources: the aggregate, the copy, and the working files of
+# Preflight, Intake and the wrap.md review
+NOT_SOURCES = ("wrapped", "copy", "preflight", "mcp", "wrap-base")
 
 
 # ---------------------------------------------------------------- config
@@ -22,7 +25,7 @@ def load_config(workdir):
     path = os.path.join(workdir, CONFIG_NAME)
     if not os.path.exists(path):
         sys.exit(f"No {CONFIG_NAME} in {workdir}. Run `wrapped.py init` first.")
-    with open(path) as f:
+    with open(path, encoding="utf-8-sig") as f:  # save_config writes UTF-8; -sig: an editor's byte-order mark
         cfg = json.load(f)
     cfg.setdefault("year", datetime.now().year)
     cfg.setdefault("author_emails", [])
@@ -163,6 +166,26 @@ class HttpError(Exception):
         self.body = body
 
 
+RATE_WAIT_MAX = 65  # seconds: a search window resets within a minute
+
+
+def _rate_limited(code, text, headers):
+    """Seconds until a rate limit resets, or None when the error isn't one (GitHub: a 403 or 429
+    saying "rate limit", or X-RateLimit-Remaining: 0, with the reset time in X-RateLimit-Reset)."""
+    headers = headers or {}
+    if code not in (403, 429):
+        return None
+    if "rate limit" not in (text or "").lower() and str(headers.get("X-RateLimit-Remaining")) != "0":
+        return None
+    try:
+        return max(1, int(headers.get("X-RateLimit-Reset")) - int(time.time()) + 1)
+    except (TypeError, ValueError):
+        try:
+            return max(1, int(headers.get("Retry-After")))
+        except (TypeError, ValueError):
+            return 61
+
+
 def http(method, url, headers=None, body=None, retries=3):
     if not url.lower().startswith("https://"):
         raise ValueError(f"refusing {url}: only https:// API calls are made")
@@ -184,6 +207,16 @@ def http(method, url, headers=None, body=None, retries=3):
                 return json.loads(raw), dict(r.headers)
         except urllib.error.HTTPError as e:
             text = e.read().decode(errors="replace")
+            limited = _rate_limited(e.code, text, e.headers)
+            if limited is not None:
+                # GitHub's search allows 30 calls a minute and answers the 31st with a 403: wait for
+                # the window to reset. The hourly limit is too long to wait for here.
+                if limited <= RATE_WAIT_MAX and attempt < retries:
+                    log(f"waiting {limited}s for the API's rate limit")
+                    time.sleep(limited)
+                    continue
+                reset = time.strftime("%H:%M", time.localtime(time.time() + limited))
+                raise HttpError(e.code, f"rate limit; resets at {reset}. {text[:200]}", url) from None
             if e.code in (429, 502, 503, 504) and attempt < retries:
                 wait = int(e.headers.get("Retry-After") or 2 ** (attempt + 1))
                 time.sleep(min(wait, 60))

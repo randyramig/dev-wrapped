@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import urllib.parse
+from collections import Counter
 
 from . import discover
 from .common import data_dir
@@ -22,6 +23,11 @@ DEFAULT_TITLE = "Feedback from a dev-wrapped run"
 URL_BODY_MAX = 6000  # browsers and GitHub refuse very long URLs; the rest is cut with a note
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# services anyone might name in feedback: not personal. A source the user named after a server
+# ("acme-jira") is still flagged
+SERVICES = {"github", "gitlab", "bitbucket", "jira", "linear", "toggl", "wakatime", "railway", "supabase", "expo",
+            "vercel", "netlify", "sentry", "firebase", "trello", "asana", "notion", "clockify", "harvest",
+            "azure", "azure_devops", "heroku", "render", "fly", "circleci", "codemagic", "atlassian", "figma"}
 
 
 def _git(*args):
@@ -66,11 +72,21 @@ def run_facts(cfg, agent=None):
     on = [k for k, v in src.items() if k not in ("extras", "copilot") and isinstance(v, dict) and v.get("enabled")]
     agents = src.get("agents") or {}
     tools = [k for k in ("claude_code", "codex", "copilot_chat") if agents.get(k)]
-    extras = []
+    # extra sources by how they were read and what they hold, never by name: a source is often named
+    # after an MCP server, and that can be an employer's, client's or org's name or initials
+    by_via, cats, uncollectable = Counter(), Counter(), 0
     for e in src.get("extras") or []:
         if isinstance(e, dict) and e.get("name") and e.get("enabled", True):
-            via = str(e.get("via") or "manual").split(":")[0]
-            extras.append(f"{e['name']} ({via}{', uncollectable' if e.get('uncollectable') else ''})")
+            by_via[str(e.get("via") or "manual").split(":")[0]] += 1
+            uncollectable += bool(e.get("uncollectable"))
+            cat = _load(cfg, e["name"]).get("category")
+            if cat:
+                cats[str(cat)] += 1
+    extras = [f"{n} {via.upper() if via in ('mcp', 'cli', 'api') else via}" for via, n in by_via.most_common()]
+    if extras and cats:
+        extras[-1] += f" ({', '.join(f'{n} {c}' for c, n in cats.most_common())})"
+    if uncollectable:
+        extras.append(f"{uncollectable} uncollectable")
     style = cfg.get("copy_style") or {}
     agent = " ".join(str(agent or "").split())[:80] or "not given"
     return [
@@ -81,8 +97,20 @@ def run_facts(cfg, agent=None):
         f"- AI tool logs read: {', '.join(tools) or 'none'}",
         f"- extra sources: {', '.join(extras) or 'none'}",
         f"- copy: jokes {style.get('jokes', 'not set')}, focus {', '.join(style.get('focus') or []) or 'not set'}",
-        f"- returning user: {'yes' if cfg.get('carried_from') else 'no'}",
+        f"- returning user: {_returning(cfg)}",
     ]
+
+
+def _returning(cfg):
+    if cfg.get("carried_from"):
+        return "yes (earlier year)"
+    try:
+        with open(os.path.join(data_dir(cfg), "preflight.json"), encoding="utf-8") as f:
+            if json.load(f).get("earlier_run"):
+                return "yes (rerun of this year)"
+    except (OSError, ValueError):
+        pass
+    return "no"
 
 
 def personal_terms(cfg):
@@ -95,19 +123,17 @@ def personal_terms(cfg):
                                             if v not in ("show", "secret", "hide")}
     terms |= set(p.get("aliases") or {}) | set((p.get("aliases") or {}).values())
     terms |= set((p.get("rename_repos") or {}).values()) | set(p.get("hide_repos") or [])
-    terms |= set(cfg.get("project_kinds") or {})
+    terms |= set(cfg.get("projects") or {}) | set(cfg.get("other_accounts") or [])
     for e in (cfg.get("sources") or {}).get("extras") or []:
         if isinstance(e, dict):
-            terms |= {e.get("server") or "", (e.get("card") or {}).get("account") or ""}
+            terms |= {e.get("name") or "", e.get("server") or "", (e.get("card") or {}).get("account") or ""}
     for name in ("local_git", "github"):
         for repo in (_load(cfg, name).get("repos") or {}):
             terms |= {repo, repo.split("/")[-1], repo.split("/")[0]}
     login = _load(cfg, "github").get("login")
     terms |= {login or "", os.path.basename(os.path.expanduser("~"))}
-    # not personal: the skill's own name, and service names ("railway", "toggl") the run facts list anyway
-    generic = {"dev-wrapped", "dev_wrapped"}
-    generic |= {str(e.get("name")).lower() for e in (cfg.get("sources") or {}).get("extras") or []
-                if isinstance(e, dict) and e.get("name")}
+    # not personal: the skill's own name, Intake's starting project name, and well-known services
+    generic = {"dev-wrapped", "dev_wrapped", "personal"} | SERVICES
     out = {}
     for t in terms:
         t = str(t).strip().strip("/")
@@ -167,9 +193,13 @@ def run(cfg, notes_path, submit=False, allow_personal=False, link_only=False, ag
         print("\nNot filed. Show the user the whole issue above; file it only after they say yes "
               "(`feedback --submit`).")
         return
-    if found and not allow_personal:
+    if found and not allow_personal and not link_only:
         sys.exit("Not filed: personal details are still in the text (listed above). Edit the notes and run "
-                 "it again, or pass --allow-personal if the user put them there and wants them in.")
+                 "it again, or pass --allow-personal if the user put them there and wants them in "
+                 "(--link prints a link to file it yourself, with a warning).")
+    if found and link_only and not allow_personal:
+        print("\nWarning: the text still has the personal details listed above. The link files nothing by "
+              "itself; take them out on the GitHub page before submitting, unless the user wants them in.")
     gh = {} if link_only else discover.gh_status()
     if gh.get("signed_in"):
         r = subprocess.run(["gh", "issue", "create", "--repo", FEEDBACK_REPO, "--title", title,

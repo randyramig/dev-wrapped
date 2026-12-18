@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """dev-wrapped: a Spotify Wrapped for your year in code.
 
-  wrapped.py discover                        find code folders (incl. WSL), git identities, gh, AI tool logs
-  wrapped.py init      [--dir DIR] [--resume]   make the working folder and a starter config
+The three phases:
+  wrapped.py preflight [--dir DIR]           make the working folder if needed, then look around (read-only):
+                                             GitHub, local repos, git identities, AI tool logs -> data/preflight.json
+  wrapped.py intake    [--dir DIR] [--mcp FILE] [--answers FILE]
+                                             print what to ask in Intake (JSON) / merge one round's answers first
   wrapped.py collect   [--dir DIR] [--only github,jira,...]
   wrapped.py validate  [--dir DIR] --file FILE [--name NAME]   store an extra source the agent gathered
-  wrapped.py sources   [--dir DIR]           list built-in, drop-in and configured sources
-  wrapped.py names     [--dir DIR]           every project name per source, its owner, and how it will show
   wrapped.py aggregate [--dir DIR]           build data/wrapped.json
-  wrapped.py slides    [--dir DIR] [--check] print the deck as text (defaults + copy.json) to review;
-                                             --check also measures the text as rendered
-  wrapped.py render    [--dir DIR]           build site/index.html
+  wrapped.py wrap      [--dir DIR] [--refresh | --fresh]
+                                             write wrap.md (the deck) / update its data, keeping the text
+  wrapped.py render    [--dir DIR] [--check] [--table]
+                                             print the deck, build site/index.html; --check measures the text,
+                                             --table prints the deck as a markdown table for the chat
   wrapped.py export    [--dir DIR]           render, then build carousel PNGs + PDF
-  wrapped.py all       [--dir DIR]           collect, aggregate, render, export
+  wrapped.py feedback  [--dir DIR] --file NOTES [--submit]
+
+Also: init, discover, sources, names, slides (print the deck only), all (collect, aggregate, export).
 """
 import argparse
 import glob
@@ -26,8 +31,9 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from dw import aggregate, agents, discover, export, extras, feedback, github, local_git, projects, render, trackers  # noqa: E402
-from dw.common import CONFIG_NAME, allow_hosts, load_config  # noqa: E402
+from dw import (aggregate, agents, discover, export, extras, feedback, github, intake, local_git,  # noqa: E402
+                projects, render, trackers, wrapmd)
+from dw.common import CONFIG_NAME, allow_hosts, data_dir, load_config  # noqa: E402
 
 COLLECTORS = {
     "local_git": local_git.collect,
@@ -118,7 +124,7 @@ def previous_configs(d):
 # What a returning user's answers carry into next year: who they are, where their code is, which
 # sources, and how each project shows. Not what belonged to one year (commits to exclude).
 CARRY = ("display_name", "timezone", "author_emails", "author_names", "share_url", "import_min_files",
-         "ai", "project_kinds", "sources", "privacy", "copy_style")
+         "ai", "projects", "sources", "privacy", "copy_style", "other_accounts", "shown_unknown")
 
 
 def carry_over(old, year):
@@ -139,7 +145,7 @@ def carried_summary(cfg):
         f"- code folders: {', '.join((src.get('local_git') or {}).get('roots') or []) or '(found automatically)'}",
         f"- sources: {', '.join(on) or '(none)'}; extras: {', '.join(extras) or '(none)'}",
         f"- how owners show: {', '.join(f'{o} {r}' for o, r in (p.get('owners') or {}).items()) or '(defaults)'}",
-        f"- project kinds: {', '.join(f'{k} = {v}' for k, v in (cfg.get('project_kinds') or {}).items()) or '(none)'}",
+        f"- projects: {', '.join(cfg.get('projects') or {}) or '(none)'}",
         f"- hidden: {', '.join(p.get('hide_repos') or []) or '(nothing)'}; aliases: {len(p.get('aliases') or {})}",
         f"- share link: {cfg.get('share_url') or '(ask again)'}",
     ]
@@ -185,8 +191,9 @@ AGENT_FLAGS = {"Claude Code": "claude_code", "Codex": "codex", "Copilot Chat": "
 
 def starting_point(cfg):
     """A first wrap starts from the example, minus what's only there to document the format: its
-    sample extras (Toggl, WakaTime) and agent tools whose logs aren't on this machine."""
+    sample extras (Toggl, WakaTime) and project, and agent tools whose logs aren't on this machine."""
     cfg.get("sources", {})["extras"] = []
+    cfg["projects"] = {}  # Intake fills these in
     found = {log["tool"] for log in discover.ai_logs() if log["readable"]}
     agents_cfg = cfg.get("sources", {}).get("agents")
     if isinstance(agents_cfg, dict):
@@ -241,6 +248,157 @@ def cmd_init(args):
     touch_lock(d, new_run=not (lock and args.resume))
 
 
+def save_config(cfg):
+    path = os.path.join(cfg["_workdir"], CONFIG_NAME)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({k: v for k, v in cfg.items() if not k.startswith("_")}, f, indent=2, ensure_ascii=False)
+
+
+def _read_json(path, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _placeholder(v):
+    return v in intake.PLACEHOLDERS
+
+
+def cmd_preflight(args):
+    """Look around before asking anything: read-only, about a minute."""
+    import contextlib
+    import io
+    d = os.path.abspath(args.dir)
+    if not os.path.exists(os.path.join(d, CONFIG_NAME)):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):  # init is a step of preflight here; its output is for v0.1's flow
+            cmd_init(args)
+        for line in buf.getvalue().splitlines():
+            if line.startswith(("warning:", "Started from")):
+                print(line.split(" Show the user")[0])
+    cfg = load_config(d)
+    year = int(cfg["year"])
+    # a wrap made here before: the config holds that run's answers, not the example's
+    earlier_run = os.path.exists(os.path.join(data_dir(cfg), "wrapped.json"))
+    print(f"Working folder: {d} (year {year})" + ("; rerun: this folder has an earlier wrap" if earlier_run else ""))
+
+    ids = [i for i in discover.identities() if i.get("email") or i.get("name")]
+    emails = list(dict.fromkeys([i["email"] for i in ids if i.get("email")] +
+                                [e for e in cfg.get("author_emails") or [] if not _placeholder(e)]))
+    names = list(dict.fromkeys([i["name"] for i in ids if i.get("name")] +
+                               [n for n in cfg.get("author_names") or [] if not _placeholder(n)]))
+    roots = discover.code_roots()
+    lg = (cfg.get("sources") or {}).get("local_git") or {}
+    scan = lg.get("roots") or [r["path"] for r in roots]
+    repos = discover.repo_rows(scan, emails, names, year, max_depth=int(lg.get("max_depth", 4)))
+
+    gh_state = discover.gh_status()
+    gh = {}
+    if gh_state.get("signed_in"):
+        try:
+            login = (gh_state.get("login") or "").lower()
+            gh = github.preflight(cfg, [r["repo"] for r in repos if r["owner"] and r["owner"].lower() != login])
+        except Exception as e:  # GitHub is one source of several; Intake shows what's missing
+            gh = {"error": str(e)[:300]}
+    logs = discover.ai_logs()
+    folders = discover.ai_folders(year)
+    login = gh.get("login") or gh_state.get("login")
+    basics = {"name": gh.get("name") or (names[0] if names else None), "emails": emails, "git_names": names,
+              "timezone": discover.system_timezone(), "share_link": f"github.com/{login}" if login else None,
+              "earlier_wrap": cfg.get("carried_from")}
+    pre = {"year": year, "dir": d, "earlier_run": earlier_run, "basics": basics, "gh": gh_state, "github": gh,
+           "local": {"roots": [{"path": r["path"], "repos": r["repos"], "owners": r["owners"]} for r in roots]
+                     if not lg.get("roots") else [{"path": p, "repos": None, "owners": []} for p in scan],
+                     "repos": repos, "wsl_distros": discover.wsl_distros()},
+           "identities": ids, "ai_logs": logs, "ai_folders": folders}
+    with open(os.path.join(data_dir(cfg), "preflight.json"), "w", encoding="utf-8") as f:
+        json.dump(pre, f, indent=1)
+
+    mine = [r for r in repos if r["commits"]]
+    if gh.get("login"):
+        t = gh.get("totals") or {}
+        print(f"GitHub: {gh['login']}: {t.get('totalCommitContributions', 0)} commits on the contribution graph, "
+              f"{gh.get('prs_opened') or 0} PRs ({gh.get('prs_merged') or 0} merged), "
+              f"{t.get('totalPullRequestReviewContributions', 0)} reviews; {gh.get('repos_created', 0)} repos created, "
+              f"{gh.get('stars', 0)} stars, {gh.get('releases', 0)} releases, {gh.get('orgs_contributed_to', 0)} orgs")
+    elif gh.get("error"):
+        print(f"GitHub: signed in, but the light pass failed: {gh['error']}")
+    else:
+        print("GitHub: " + ("gh isn't signed in" if gh_state.get("installed") else "gh isn't installed"))
+    print(f"Local repos: {len(mine)} with your commits this year ({sum(r['commits'] for r in mine)} commits), "
+          f"in {len(pre['local']['roots'])} code folders")
+    print(f"Git identities: {', '.join(emails) or 'none set'}")
+    since = {}
+    for x in logs:  # one line per tool, though its logs may sit in several homes (WSL)
+        if x["readable"]:
+            since[x["tool"]] = min(since.get(x["tool"], x["oldest"]), x["oldest"])
+    readable = [f"{tool} (logs since {d})" for tool, d in since.items()]
+    unreadable = sorted({x["tool"] for x in logs if not x["readable"]})
+    print(f"AI tool logs: {', '.join(readable) or 'none'}" +
+          (f"; found but can't read yet: {', '.join(unreadable)}" if unreadable else ""))
+    print(f"Timezone: {basics['timezone'] or 'unknown'}" +
+          (f"; starting from the earlier wrap in {os.path.dirname(cfg['carried_from'])}" if cfg.get("carried_from") else ""))
+    print("Next: list your attached MCP servers in a JSON file and run `intake --mcp <file>`.")
+
+
+def cmd_intake(args):
+    """What Intake asks about, as JSON for the agent's dialogs; with --answers, merge one round first."""
+    cfg = load_config(args.dir)
+    pre = _read_json(os.path.join(data_dir(cfg), "preflight.json"))
+    if pre is None:
+        sys.exit("No data/preflight.json yet. Run `wrapped.py preflight` first.")
+    mcp_store = os.path.join(data_dir(cfg), "mcp.json")
+    if args.mcp:
+        mcp = _read_json(args.mcp)
+        if not isinstance(mcp, list):
+            sys.exit(f"--mcp {args.mcp}: expected a JSON list of servers")
+        with open(mcp_store, "w", encoding="utf-8") as f:
+            json.dump(mcp, f, indent=1)
+    else:
+        mcp = _read_json(mcp_store, [])
+    notes = []
+    if args.answers:
+        answers = _read_json(args.answers)
+        if not isinstance(answers, dict) or not set(answers) & {"about", "projects", "removed", "repos", "sources"}:
+            sys.exit(f"--answers {args.answers}: expected a JSON object with about, projects/removed, repos or "
+                     "sources (references/intake-format.md)")
+        cfg, notes = intake.apply_answers(cfg, answers, pre, mcp)
+        save_config(cfg)
+    out = intake.proposal(cfg, pre, mcp)
+    out["notes"] = notes
+    print(json.dumps(out, indent=1, ensure_ascii=False))
+
+
+def cmd_wrap(args):
+    cfg = load_config(args.dir)
+    stats = render.load_stats(cfg)
+    defaults = render.default_slides(stats)
+    md = os.path.join(cfg["_workdir"], render.WRAP_MD)
+    base_path = os.path.join(data_dir(cfg), "wrap-base.json")
+    if os.path.exists(md) and args.refresh:
+        with open(md, encoding="utf-8") as f:
+            text, report = wrapmd.refresh(f.read(), _read_json(base_path), defaults, stats)
+        print("\n".join(f"- {r}" for r in report) or "No data changes for wrap.md.")
+    elif os.path.exists(md) and not args.fresh:
+        sys.exit(f"{md} already exists. `wrap --refresh` updates its numbers and rows from the data and keeps "
+                 "every text line; `wrap --fresh` starts it over from the defaults.")
+    else:
+        cj = os.path.join(data_dir(cfg), "copy.json")  # a v0.1 wrap's copy, if any
+        custom = _read_json(cj, {}) if args.from_copy else {}
+        if os.path.exists(cj) and not args.from_copy:
+            print("Ignored data/copy.json from an earlier version: its numbers and wording may be out of date "
+                  "(`wrap --fresh --from-copy` starts from it anyway).")
+        slides, _ = render.apply_copy([dict(sl, copy=dict(sl["copy"])) for sl in defaults], custom)
+        text = wrapmd.write(slides, wrapmd.deck_title(stats), {sl["id"] for sl in defaults})
+        print(f"wrote {md} ({len(slides)} slides)")
+    with open(md, "w", encoding="utf-8") as f:
+        f.write(text)
+    with open(base_path, "w", encoding="utf-8") as f:
+        json.dump(wrapmd.base(defaults, stats), f)
+
+
 def cmd_collect(args):
     cfg = load_config(args.dir)
     contrib = extras.load_collectors(cfg)
@@ -281,7 +439,8 @@ def cmd_collect(args):
         print(f"> {name}", file=sys.stderr)
         try:
             run()
-            results[name] = "ok"
+            gaps = (_read_json(os.path.join(data_dir(cfg), f"{name}.json"), {}) or {}).get("incomplete")
+            results[name] = (f"incomplete ({'; '.join(gaps)}): rerun with --only {name}" if gaps else "ok")
         except SystemExit as e:
             results[name] = f"skipped: {e}"
         except Exception as e:  # keep going; one bad source shouldn't sink the wrap
@@ -352,22 +511,34 @@ def cmd_aggregate(args):
           f"persona: {s['persona']['title']}")
 
 
+def _print_deck(cfg, as_table=False):
+    _, slides, warn, off, changed = render.deck(cfg)
+    print(render.table(slides) if as_table else render.describe(slides))
+    for w in warn:
+        print(f"! {w}")
+    for c in changed:
+        print(f"~ differs from the data: {c}")
+    if off:
+        where = "add a section for it in wrap.md" if render.copy_source(cfg) != os.path.join(data_dir(cfg), "copy.json") \
+            else "turn on with \"show\": [...] in copy.json"
+        print(f"Off by default ({where}): {', '.join(off)}")
+
+
 def cmd_slides(args):
     cfg = load_config(args.dir)
-    _, slides, warn, off = render.deck(cfg)
-    print(render.describe(slides))
-    for w in warn:
-        print(f"! copy.json: {w}")
+    _print_deck(cfg, args.table)
     if args.check:
         # the real check, in the browser: renders the site, then measures every line and joke
         render.build(cfg)
         export.build(cfg, check_only=True)
-    if off:
-        print(f"Off by default (turn on with \"show\": [...] in copy.json): {', '.join(off)}")
 
 
 def cmd_render(args):
-    print(render.build(load_config(args.dir)))
+    cfg = load_config(args.dir)
+    _print_deck(cfg, args.table)
+    print(f"site: {render.build(cfg)}")
+    if args.check:
+        export.build(cfg, check_only=True)
 
 
 def cmd_export(args):
@@ -390,18 +561,34 @@ def cmd_all(args):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        try:  # a console that can't show a character (cp1252 and a word joiner) prints "?", not a crash
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(description="dev-wrapped")
-    ap.add_argument("command", choices=["discover", "init", "collect", "validate", "sources", "names", "aggregate", "slides", "render", "export", "feedback", "all"])
-    ap.add_argument("--dir", default=DEFAULT_DIR,
-                    help=f"working folder for config, data and output (default: {DEFAULT_DIR})")
+    ap.add_argument("command", choices=["preflight", "intake", "wrap", "discover", "init", "collect", "validate",
+                                        "sources", "names", "aggregate", "slides", "render", "export", "feedback", "all"])
+    ap.add_argument("--dir", default=None,
+                    help=f"working folder for config, data and output (default: {DEFAULT_DIR}; for preflight, "
+                         "the next free one if another run is using it)")
+    ap.add_argument("--mcp", help="intake: JSON list of the MCP servers attached to the agent")
+    ap.add_argument("--answers", help="intake: JSON file with one round's answers to merge into the config "
+                                      "(references/intake-format.md)")
+    ap.add_argument("--table", action="store_true", help="render, slides: print the deck as a markdown table")
+    ap.add_argument("--refresh", action="store_true",
+                    help="wrap: update wrap.md's numbers and rows from the data, keeping every text line")
     ap.add_argument("--resume", action="store_true", help="init: carry on in a folder this run already uses")
-    ap.add_argument("--fresh", action="store_true", help="init: ignore earlier years' answers")
+    ap.add_argument("--fresh", action="store_true",
+                    help="init: ignore earlier years' answers; wrap: start wrap.md over from the defaults")
     ap.add_argument("--only", help="comma-separated sources to collect")
+    ap.add_argument("--from-copy", action="store_true",
+                    help="wrap: start a new wrap.md from data/copy.json (an earlier version's copy)")
     ap.add_argument("--file", help="validate: JSON file in the source format (references/source-format.md); "
                                    "feedback: Markdown file with the user's feedback")
     ap.add_argument("--submit", action="store_true", help="feedback: file the issue (only after the user says yes)")
     ap.add_argument("--check", action="store_true",
-                    help="slides: also render and check every line and joke as laid out (needs Playwright)")
+                    help="render, slides: also check every line and joke as laid out (needs Playwright)")
     ap.add_argument("--link", action="store_true",
                     help="feedback --submit: print a link to file it yourself instead of filing through gh")
     ap.add_argument("--allow-personal", action="store_true",
@@ -410,7 +597,9 @@ def main():
     ap.add_argument("--name", help="validate: source name to store it under (default: its 'source' field)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
-    writes = ("collect", "validate", "aggregate", "render", "export", "all")
+    if args.dir is None:
+        args.dir = free_dir(DEFAULT_DIR) if args.command == "preflight" else DEFAULT_DIR
+    writes = ("intake", "wrap", "collect", "validate", "aggregate", "render", "export", "all")
     if args.command in writes and os.path.exists(os.path.join(args.dir, CONFIG_NAME)):
         touch_lock(args.dir)  # keeps the folder marked as in use while this run works in it
     globals()[f"cmd_{args.command}"](args)
