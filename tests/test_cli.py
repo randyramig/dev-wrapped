@@ -7,13 +7,13 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+sys.path.insert(0, os.path.join(HERE, "..", "skills", "dev-wrapped", "scripts"))
 sys.path.insert(0, HERE)
 
 from dw import feedback  # noqa: E402
 from test_wrapmd import stats  # noqa: E402
 
-WRAPPED = os.path.join(HERE, "..", "scripts", "wrapped.py")
+WRAPPED = os.path.join(HERE, "..", "skills", "dev-wrapped", "scripts", "wrapped.py")
 
 
 def workdir(tmp, cfg_extra=None, data=None):

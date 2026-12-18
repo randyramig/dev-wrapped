@@ -4,7 +4,7 @@ Spotify Wrapped for your year in code, built from your real data.
 
 An agent skill that finds where your work lives, pulls the numbers, writes the jokes and hands you a
 swipeable slide site plus a LinkedIn-ready carousel. It runs in any coding agent that
-supports skills (`SKILL.md`): Claude Code, Codex, Cursor, GitHub Copilot and others.
+supports skills (`SKILL.md`): Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, Pi, Kilo Code and others.
 
 <p>
   <img src="docs/sample-commits.png" width="260" alt="Sample slide: 544 commits this year">
@@ -13,6 +13,98 @@ supports skills (`SKILL.md`): Claude Code, Codex, Cursor, GitHub Copilot and oth
 </p>
 
 <sub>Slides from sample data.</sub>
+
+## Install
+
+Tell your coding agent:
+
+> Install https://github.com/randyramig/dev-wrapped
+
+That works in Claude Code, Codex, GitHub Copilot (VS Code and CLI), Cursor, OpenCode, Pi, Kilo Code
+and other agents that read `SKILL.md` skills. You need Python 3.9 or newer. When it's done, start a
+new chat and say *"Make my dev wrapped."*
+
+### Steps for the agent doing the install
+
+If you're an AI agent asked to install this skill, follow these steps, and show the user each command
+before you run it. `~` is the user's home folder (`%USERPROFILE%` on Windows).
+
+1. **Pick the skills folder for the agent you are.**
+
+   | You are | Install to | To load it after installing |
+   |---|---|---|
+   | Claude Code | `~/.claude/skills/dev-wrapped` | Picked up live; `/reload-skills` if it doesn't show |
+   | GitHub Copilot (VS Code or CLI) | `~/.copilot/skills/dev-wrapped` | VS Code: a new chat. CLI: `/skills reload` |
+   | Codex | `~/.agents/skills/dev-wrapped` | Picked up automatically; else restart Codex |
+   | Cursor | `~/.agents/skills/dev-wrapped` | Restart Cursor |
+   | OpenCode | `~/.agents/skills/dev-wrapped` | A new session |
+   | Pi | `~/.agents/skills/dev-wrapped` | `/reload` |
+   | Kilo Code | `~/.agents/skills/dev-wrapped` | `/reload` |
+   | Any other agent | `~/.agents/skills/dev-wrapped`, or the personal skills folder your docs name | As your docs say |
+
+2. **Look for a copy that's already installed.** Check for `dev-wrapped/SKILL.md` in `~/.claude/skills`,
+   `~/.copilot/skills`, `~/.agents/skills`, `~/.codex/skills`, `~/.cursor/skills`,
+   `~/.config/opencode/skills`, `~/.pi/agent/skills` and `~/.kilo/skills`.
+   - In the folder from step 1: step 3 replaces it with this release.
+   - Anywhere else: stop and tell the user where it is. Many agents read each other's skills folders,
+     so a second copy shows the skill twice. Let them choose: keep that copy, or remove it first.
+
+3. **Copy the release's `skills/dev-wrapped` folder into place, whole.** It must be named exactly
+   `dev-wrapped` and keep its `scripts/`, `assets/` and `references/`: `SKILL.md` alone won't run.
+   Set `dest` to the folder from step 1, without `/dev-wrapped`.
+
+   bash or zsh (macOS, Linux, Git Bash on Windows):
+
+   ```bash
+   dest="$HOME/.agents/skills"
+   tmp="$(mktemp -d)"
+   git -c advice.detachedHead=false clone --quiet --depth 1 --branch v0.4.0 https://github.com/randyramig/dev-wrapped "$tmp/repo"
+   mkdir -p "$dest" && rm -rf "$dest/dev-wrapped" && cp -R "$tmp/repo/skills/dev-wrapped" "$dest/"
+   rm -rf "$tmp"
+   ```
+
+   PowerShell (Windows):
+
+   ```powershell
+   $dest = "$env:USERPROFILE\.agents\skills"
+   $tmp = Join-Path $env:TEMP "dev-wrapped-install"
+   if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+   git -c advice.detachedHead=false clone --quiet --depth 1 --branch v0.4.0 https://github.com/randyramig/dev-wrapped $tmp
+   New-Item -ItemType Directory -Force $dest | Out-Null
+   if (Test-Path "$dest\dev-wrapped") { Remove-Item -Recurse -Force "$dest\dev-wrapped" }
+   Copy-Item -Recurse "$tmp\skills\dev-wrapped" $dest
+   Remove-Item -Recurse -Force $tmp
+   ```
+
+   No git? Download https://github.com/randyramig/dev-wrapped/archive/refs/tags/v0.4.0.zip, unzip it,
+   and copy the `skills/dev-wrapped` folder inside it (not the outer `dev-wrapped-0.4.0` folder).
+
+4. **Check the install.** `<dest>/dev-wrapped/SKILL.md` exists, and
+   `python3 "<dest>/dev-wrapped/scripts/wrapped.py" --help` prints its usage (`python` on Windows).
+
+5. **Check the prerequisites.**
+   - Python 3.9 or newer. If it's missing or older, tell the user; don't install Python yourself.
+   - Windows only: Python has no time zone database. If
+     `python -c "import zoneinfo; zoneinfo.ZoneInfo('UTC')"` fails, ask the user before running
+     `python -m pip install tzdata`.
+   - Optional, only for the PNG and PDF carousel (about 150 MB):
+     `python -m pip install playwright==1.66.0 && python -m playwright install chromium`. Mention it,
+     but don't run it: the skill asks when it gets there.
+
+6. **Tell the user** where it's installed and how to load it (the last column of the table), then to
+   start a new chat and say *"Make my dev wrapped."*
+
+### Prefer an installer?
+
+Use one route only: installing more than one way, or into more than one folder, shows the skill twice.
+
+- **npx skills** (needs Node.js): `npx skills add randyramig/dev-wrapped -g -a <agent>`, where
+  `<agent>` is `claude-code`, `codex`, `github-copilot`, `cursor`, `opencode`, `pi` or `kilo`.
+- **GitHub CLI** (2.90 or newer): `gh skill install randyramig/dev-wrapped dev-wrapped@v0.4.0 --agent <agent> --scope user`,
+  with the same agent names.
+- **Pi:** `pi install git:github.com/randyramig/dev-wrapped@v0.4.0`
+- **Claude Code plugin:** `/plugin marketplace add randyramig/dev-wrapped`, then
+  `/plugin install dev-wrapped@dev-wrapped`. The skill shows up as `/dev-wrapped:dev-wrapped`.
 
 ## How a run goes
 
@@ -61,8 +153,8 @@ rather create a token. Each source gets its own slides. It only ever calls read-
 tools, and only counts and dates are kept.
 
 Sources you want collected the same way every year can be drop-in Python collectors. See
-[references/source-format.md](references/source-format.md), and
-[scripts/dw/contrib/wakatime.py](scripts/dw/contrib/wakatime.py) for an example. PRs with new ones
+[source-format.md](skills/dev-wrapped/references/source-format.md), and
+[wakatime.py](skills/dev-wrapped/scripts/dw/contrib/wakatime.py) for an example. PRs with new ones
 are welcome.
 
 ## Slides
@@ -71,75 +163,19 @@ Intro, total commits, the never-pushed "director's cut", top projects, top langu
 on a heatmap of your year, peak shipping hour, biggest commit, PRs and tickets, coding agents, a slide
 or two for each extra source, and a dev personality card to finish. Slides without data are left out.
 
-## Install
-
-**Prerequisites**
-- Python 3.9 or newer (`python3 --version`; on Windows, `python --version`).
-- Windows only: Python has no time zone database, so run `python -m pip install tzdata`.
-- Optional, only for the PNG and PDF carousel (about 150 MB):
-  `python -m pip install playwright==1.66.0 && python -m playwright install chromium`.
-
-Pick **one** of these. Installing more than one way, or into more than one folder, can show the skill
-twice: several agents read each other's skills folders.
-
-**1. `npx skills`** (any agent; needs Node.js). It knows where each agent looks for skills.
-
-```bash
-npx skills add randyramig/dev-wrapped -g
-```
-
-It asks which agents to install for. To skip the question, name them: `-a codex`, `-a cursor`,
-`-a github-copilot`, `-a claude-code` (repeat `-a` for more than one).
-
-**2. git clone** into your agent's personal skills folder. Cloning a release tag keeps updates
-deliberate.
-
-| Agent | Folder |
-|---|---|
-| Codex, Cursor, GitHub Copilot and other agents that read `~/.agents/skills` | `~/.agents/skills/dev-wrapped` |
-| Claude Code (Cursor and Copilot read this folder too) | `~/.claude/skills/dev-wrapped` |
-
-macOS and Linux (swap in the folder for your agent):
-
-```bash
-git clone --branch v0.3.2 https://github.com/randyramig/dev-wrapped ~/.agents/skills/dev-wrapped
-```
-
-Windows (PowerShell):
-
-```powershell
-git clone --branch v0.3.2 https://github.com/randyramig/dev-wrapped "$env:USERPROFILE\.agents\skills\dev-wrapped"
-```
-
-If Codex doesn't list the skill, clone it into `~/.codex/skills/dev-wrapped` instead. To update
-later: `git -C <folder> fetch --tags`, then check out the newer tag.
-
-**3. Claude Code plugin** (Claude Code only; updates when a new version is released)
-
-```text
-/plugin marketplace add randyramig/dev-wrapped
-/plugin install dev-wrapped@dev-wrapped
-```
-
-**Check it works.** Start a new chat after installing: many agents only load skills when a chat or
-session starts, so the one you installed from may not see it. If the new chat doesn't either,
-restart the agent (in Claude Code, `/reload-skills` also works). Then ask: *"Make my dev wrapped for 2026."* The
-skill should say what it's about to look at, run its Preflight (`wrapped.py preflight`) once you say go, and ask you
-about what it found.
-
 ## Run it without an agent
 
-The scripts are plain Python (3.9+, standard library only):
+From a clone of this repo; the scripts are plain Python (3.9+, standard library only):
 
 ```bash
-python3 scripts/wrapped.py init --dir ~/dev-wrapped/2026   # writes ~/dev-wrapped/2026/dev-wrapped.config.json
+python3 skills/dev-wrapped/scripts/wrapped.py init --dir ~/dev-wrapped/2026   # writes ~/dev-wrapped/2026/dev-wrapped.config.json
 # edit the config: enable sources, add your emails and code folders
-python3 scripts/wrapped.py all --dir ~/dev-wrapped/2026    # collect, aggregate, render, export
+python3 skills/dev-wrapped/scripts/wrapped.py all --dir ~/dev-wrapped/2026    # collect, aggregate, render, export
 ```
 
 You get `~/dev-wrapped/2026/site/index.html` and `~/dev-wrapped/2026/carousel/` (PNGs plus a PDF for a LinkedIn
 document post). Without an agent you get the stock jokes. To write your own, run `wrapped.py wrap` to get
-`~/dev-wrapped/2026/wrap.md`, edit it (see `references/wrap-format.md` and `references/copywriting.md`),
+`~/dev-wrapped/2026/wrap.md`, edit it (see `skills/dev-wrapped/references/wrap-format.md` and `copywriting.md` next to it),
 then `wrapped.py export` again.
 
 ## Privacy
@@ -165,7 +201,7 @@ then `wrapped.py export` again.
   `.gitignore` that keeps raw data out if you ever put it in one. Next year's wrap starts from this
   year's answers.
 
-Auth setup for each source is in [references/sources.md](references/sources.md).
+Auth setup for each source is in [sources.md](skills/dev-wrapped/references/sources.md).
 
 ## Good to know
 

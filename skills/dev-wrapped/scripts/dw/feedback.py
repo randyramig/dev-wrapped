@@ -38,18 +38,45 @@ def _git(*args):
         return ""
 
 
-def _skill_version():
-    """The release from plugin.json, plus the commit when the skill folder is its own git clone.
-    Plugin and `npx skills` installs have no .git; and a folder inside some other repo (a dotfiles
-    repo holding ~/.claude, say) must not report that repo's commit."""
+def _release():
+    """`metadata.version` from SKILL.md's frontmatter. Every install copies SKILL.md, unlike the repo's
+    .claude-plugin/plugin.json, which sits outside the skill folder."""
     try:
-        with open(os.path.join(SKILL_ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
-            release = str(json.load(f).get("version") or "")
+        with open(os.path.join(SKILL_ROOT, "SKILL.md"), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return ""
+    front = re.match(r"---\s*\n(.*?)\n---", text, re.S)
+    meta = re.search(r"^metadata:\s*\n((?:[ \t]+.*\n?)+)", front.group(1) + "\n", re.M) if front else None
+    ver = re.search(r"^[ \t]+version:\s*[\"']?([^\"'\s]+)", meta.group(1), re.M) if meta else None
+    return ver.group(1) if ver else ""
+
+
+def _is_own_clone(top):
+    """True when the git repo is the skill's own: the skill folder itself, or the repo root that holds
+    it at skills/dev-wrapped (a clone of the repo). A folder inside some other repo (a dotfiles repo
+    holding ~/.claude, say) must not report that repo's commit."""
+    top = os.path.normcase(os.path.realpath(top))
+    root = os.path.normcase(os.path.realpath(SKILL_ROOT))
+    if top == root:
+        return True
+    repo = os.path.dirname(os.path.dirname(root))
+    if top != repo:
+        return False
+    try:
+        with open(os.path.join(repo, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+            return json.load(f).get("name") == "dev-wrapped"
     except (OSError, ValueError, AttributeError):
-        release = ""
+        return False
+
+
+def _skill_version():
+    """The release from SKILL.md, plus the commit when the skill runs from a git clone of its repo.
+    Copied, plugin, `npx skills` and `gh skill` installs have no .git of their own."""
+    release = _release()
     top = _git("rev-parse", "--show-toplevel")
     sha = ""
-    if top and os.path.normcase(os.path.realpath(top)) == os.path.normcase(os.path.realpath(SKILL_ROOT)):
+    if top and _is_own_clone(top):
         sha = _git("rev-parse", "--short", "HEAD")
         if sha and _git("status", "--porcelain", "--untracked-files=no"):
             sha += ", modified"

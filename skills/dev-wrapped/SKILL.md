@@ -2,6 +2,8 @@
 name: dev-wrapped
 description: Make a Spotify Wrapped-style recap of someone's year in software engineering from their real data (GitHub, local git repos, Claude Code, Codex and Copilot Chat sessions, plus any attached MCP server or other source such as Jira, Linear, Toggl, Supabase, Expo or deploy logs), as a shareable slide site and LinkedIn carousel. Use when asked for a dev wrapped, coding year in review, or year-end engineering recap.
 license: MIT
+metadata:
+  version: "0.4.0"
 ---
 
 # Dev Wrapped
@@ -17,7 +19,7 @@ table in chat). The scripts collect and crunch; you write the jokes.
   `python3`; on Windows use `python`. They're written for a POSIX shell: elsewhere, put the real
   absolute paths in place of `$SKILL_DIR` and `$WORKDIR`, quoted. On Windows, if
   `python -c "import zoneinfo; zoneinfo.ZoneInfo('UTC')"` fails, ask before `python -m pip install tzdata`.
-- This works in any agent that runs skills (Claude Code, Codex, Cursor, GitHub Copilot and others).
+- This works in any agent that runs skills (Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, Pi, Kilo Code and others).
   Where a step needs a tool your agent may lack (a question dialog, MCP), it says what to do without.
 
 **Privacy and network.** Everything stays in `WORKDIR` on the user's machine. AI tool logs give
